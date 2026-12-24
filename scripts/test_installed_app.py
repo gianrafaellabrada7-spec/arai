@@ -163,6 +163,37 @@ def second_run(playwright) -> None:
     use_voice(page, pages["compact"])
 
 
+DIAG = """async () => {
+  const out = {};
+  const list = await navigator.mediaDevices.enumerateDevices();
+  out.devices = list.map((d) => d.kind + ":" + d.label);
+  const level = async (name, options, audio) => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    const context = new AudioContext(options);
+    let error = null;
+    context.onerror = () => (error = "error event");
+    const meter = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(meter);
+    const data = new Float32Array(meter.fftSize);
+    let peak = 0;
+    for (let i = 0; i < 80; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      meter.getFloatTimeDomainData(data);
+      for (const v of data) peak = Math.max(peak, Math.abs(v));
+    }
+    out[name] = { peak, time: context.currentTime, state: context.state, error, label: stream.getAudioTracks()[0].label, muted: stream.getAudioTracks()[0].muted };
+    stream.getTracks().forEach((t) => t.stop());
+    await context.close();
+  };
+  const plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const full = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  await level("default sink, processed", { sampleRate: 16000 }, full);
+  await level("no sink, processed", { sampleRate: 16000, sinkId: { type: "none" } }, full);
+  await level("no sink, plain", { sampleRate: 16000, sinkId: { type: "none" } }, plain);
+  return JSON.stringify(out);
+}"""
+
+
 def use_voice(page: Page, compact: Page) -> None:
     """The build server gives the browser a recording in place of a microphone."""
     page.get_by_role("navigation").get_by_text("Settings").click()
@@ -174,6 +205,7 @@ def use_voice(page: Page, compact: Page) -> None:
     page.get_by_text("Answer to “Hey ARAI”").click()
     expect(page.get_by_text("On, waiting for")).to_be_visible(timeout=30_000)
     page.screenshot(path=PICTURES / "voice.png")
+    print("diag:", page.evaluate(DIAG))
     expect(compact.get_by_text("Listening").first).to_be_visible(timeout=30_000)
     page.get_by_role("navigation").get_by_text("Chat").click()
     expect(page.get_by_text(re.compile("what is a capacitor", re.IGNORECASE)).first).to_be_visible(
