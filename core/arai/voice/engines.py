@@ -60,6 +60,9 @@ class WakeWord:
     # Raising the score, or lowering the threshold, hears it more easily but more often wrongly.
     # Measured on made-up voices in tests/test_voice_models.py.
     KEYWORD = "▁HE Y ▁A R RA Y :2.0 #0.1 @ARAI"
+    # The model reads sound in steps of 320 ms and can miss the name when a step cuts it badly.
+    # Four listeners, each a quarter step later than the last, catch most of what one misses.
+    HEAD_STARTS = (0, 1280, 2560, 3840)
 
     def __init__(self, models: ModelStore):
         def model(part: str) -> str:
@@ -75,19 +78,22 @@ class WakeWord:
             keywords_file=os.fspath(keywords),
             num_threads=1,
         )
-        self._stream = self._spotter.create_stream()
+        self.reset()
 
     def hear(self, samples: Samples) -> bool:
-        self._stream.accept_waveform(RATE_IN, samples)
-        while self._spotter.is_ready(self._stream):
-            self._spotter.decode_stream(self._stream)
-            if self._spotter.get_result(self._stream):
-                self.reset()
-                return True
+        for stream in self._streams:
+            stream.accept_waveform(RATE_IN, samples)
+            while self._spotter.is_ready(stream):
+                self._spotter.decode_stream(stream)
+                if self._spotter.get_result(stream):
+                    self.reset()
+                    return True
         return False
 
     def reset(self) -> None:
-        self._stream = self._spotter.create_stream()
+        self._streams = [self._spotter.create_stream() for _ in self.HEAD_STARTS]
+        for stream, start in zip(self._streams, self.HEAD_STARTS, strict=True):
+            stream.accept_waveform(RATE_IN, np.zeros(start, np.float32))
 
 
 class Transcriber:

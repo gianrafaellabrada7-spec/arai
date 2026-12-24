@@ -49,14 +49,20 @@ def pieces(samples):
 
 @needs_models
 def test_wake_word_is_heard_and_other_speech_is_not(engines):
-    def wakes(text, voice):
-        engines.wake.reset()
+    def wakes(text, voice, waits=(0,)):
+        """Whether the name is heard after each wait, because the model reads in steps."""
         sound = heard_by_microphone(engines.speaker.say(text, voice, 1.0))
-        return any([engines.wake.hear(piece) for piece in pieces(sound)])
+        results = []
+        for wait in waits:
+            engines.wake.reset()
+            late = np.concatenate([np.zeros(wait, np.float32), sound])
+            results.append(any([engines.wake.hear(piece) for piece in pieces(late)]))
+        return results
 
-    heard = [wakes("Hey Array, what time is it?", voice) for voice in VOICES]
-    wrong = [text for text in NOT_THE_NAME for voice in VOICES[:3] if wakes(text, voice)]
-    assert sum(heard) >= len(VOICES) - 1 and not wrong, (heard, wrong)
+    waits = range(0, 24_000, 2_400)
+    heard = {voice: sum(wakes("Hey Array, what time is it?", voice, waits)) for voice in VOICES}
+    wrong = [text for text in NOT_THE_NAME for voice in VOICES[:3] if any(wakes(text, voice))]
+    assert sum(heard.values()) >= 0.9 * len(VOICES) * len(waits) and not wrong, (heard, wrong)
 
 
 @needs_models
