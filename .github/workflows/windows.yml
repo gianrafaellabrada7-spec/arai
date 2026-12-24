@@ -25,25 +25,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v8
-        with:
-          name: installer
-          path: installer
-          run-id: 51609599434
-          github-token: ${{ github.token }}
-      - name: Let the test see inside ARAI's windows, and speak to them
-        # This machine runs everything as administrator, where WebView2 only takes this from here.
-        # The sandbox is off here because it stops the browser from reading the recording.
+      - name: Probe
+        working-directory: core
+        env:
+          PYTHONUTF8: "1"
         run: |
-          $key = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-          New-Item -Path $key -Force | Out-Null
-          Set-ItemProperty -Path $key -Name "arai.exe" -Value "--remote-debugging-port=9333 --no-sandbox --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=$PWD\scripts\speech\hey-arai.wav%noloop"
-      - name: Install ARAI and use it
-        run: uv run --no-project --with playwright --with pillow python -u scripts/test_installed_app.py installer
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: pictures
-          path: pictures/
-          retention-days: 14
-
+          uv sync --locked
+          uv run python ../scripts/wake_probe.py
