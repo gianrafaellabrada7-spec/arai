@@ -163,22 +163,24 @@ def second_run(playwright) -> None:
     use_voice(page, pages["compact"])
 
 
-DIAG = """async () => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  const context = new AudioContext({ sampleRate: 16000 });
-  await context.audioWorklet.addModule("/microphone-worklet.js");
-  const worklet = new AudioWorkletNode(context, "microphone", { numberOfOutputs: 0 });
-  const parts = [];
-  worklet.port.onmessage = ({ data }) => parts.push(new Uint8Array(data));
-  context.createMediaStreamSource(stream).connect(worklet);
-  await new Promise((r) => setTimeout(r, 10000));
-  const zipped = new Response(new Blob(parts).stream().pipeThrough(new CompressionStream("gzip")));
-  const bytes = new Uint8Array(await zipped.arrayBuffer());
-  let text = "";
-  for (const b of bytes) text += String.fromCharCode(b);
-  stream.getTracks().forEach((t) => t.stop());
-  await context.close();
-  return btoa(text);
+SPY = """() => {
+  window.spy = []; window.sent = [0, 0];
+  const t0 = performance.now();
+  const note = (x) => window.spy.push(Math.round(performance.now() - t0) + " " + x);
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    if (!this.spied) {
+      this.spied = true;
+      this.addEventListener("message", (e) => note(typeof e.data === "string" ? "< " + e.data.slice(0, 700) : "< binary"));
+    }
+    if (typeof data === "string") note("> " + data.slice(0, 200));
+    else {
+      const view = new Int16Array(data.buffer ? data.buffer.slice(0) : data.slice(0));
+      let peak = 0; for (const v of view) peak = Math.max(peak, Math.abs(v));
+      if (window.sent[0]++ % 12 === 0 || (peak > 1000 && window.sent[1]++ < 40)) note("> sound " + window.sent[0] + " peak " + peak);
+    }
+    return send.call(this, data);
+  };
 }"""
 
 
@@ -190,12 +192,13 @@ def use_voice(page: Page, compact: Page) -> None:
     print("ok: the voice files were downloaded and checked")
     expect(page.get_by_text("Hold Ctrl+Alt+A")).to_be_visible()
     expect(page.get_by_text("Off until you talk")).to_be_visible(timeout=60_000)
+    page.evaluate(SPY)
     page.get_by_text("Answer to “Hey ARAI”").click()
     expect(page.get_by_text("On, waiting for")).to_be_visible(timeout=30_000)
     page.screenshot(path=PICTURES / "voice.png")
-    sound = page.evaluate(DIAG)
-    for at in range(0, len(sound), 1000):
-        print("diag:", sound[at : at + 1000])
+    page.wait_for_timeout(15000)
+    for line in page.evaluate("window.spy"):
+        print("diag:", line.encode("ascii", "replace").decode())
     expect(compact.get_by_text("Listening").first).to_be_visible(timeout=30_000)
     page.get_by_role("navigation").get_by_text("Chat").click()
     expect(page.get_by_text(re.compile("what is a capacitor", re.IGNORECASE)).first).to_be_visible(
