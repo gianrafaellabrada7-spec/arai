@@ -58,7 +58,10 @@ class StandInOllama(BaseHTTPRequestHandler):
 
 def running(program: str) -> bool:
     listed = subprocess.run(
-        ["tasklist", "/FI", f"IMAGENAME eq {program}"], capture_output=True, text=True
+        ["tasklist", "/FI", f"IMAGENAME eq {program}"],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return program in listed.stdout
 
