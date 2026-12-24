@@ -7,6 +7,7 @@ import { SettingsPage } from "./SettingsPage";
 import { showCompact } from "./shell";
 import type { BrainName, Conversation } from "./types";
 import { useAssistant } from "./useAssistant";
+import { MicrophoneStatus } from "./VoiceControls";
 
 const PAGES = ["Chat", "Memory", "Activity", "Settings"] as const;
 type Page = (typeof PAGES)[number];
@@ -97,7 +98,9 @@ export function Dashboard() {
           <dt>Brain</dt>
           <dd>{overview ? BRAINS[overview.settings.brain] : "Starting"}</dd>
           <dt>Microphone</dt>
-          <dd>Off (Phase 2)</dd>
+          <dd>
+            <MicrophoneStatus />
+          </dd>
           <dt>Camera</dt>
           <dd>Off (Phase 3)</dd>
         </dl>

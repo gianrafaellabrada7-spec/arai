@@ -22,6 +22,7 @@ def self_check() -> int:
         "claude program": program.is_file(),
         "database search": _database_works(),
         "secret storage": _secret_storage_works(),
+        "speech engines": _speech_engines_work(),
     }
     for name, passed in checks.items():
         print(f"{'ok' if passed else 'MISSING'}: {name}")
@@ -35,6 +36,19 @@ def _database_works() -> bool:
     memory = MemoryStore(open_database(":memory:"))
     memory.add("self check")
     return len(memory.search("check")) == 1
+
+
+def _speech_engines_work() -> bool:
+    """Everything but the models, which are downloaded later."""
+    import onnxruntime
+    import sherpa_onnx
+    from kokoro_onnx.tokenizer import Tokenizer
+
+    from .voice.pronounce import pronounce
+
+    tokenizer = Tokenizer()
+    sounds = pronounce("Sige, hello.", lambda text: tokenizer.phonemize(text, "en-gb"))
+    return "sˈiɡɛ" in sounds and "h" in sounds and bool(sherpa_onnx.version and onnxruntime)
 
 
 def _secret_storage_works() -> bool:

@@ -1,13 +1,16 @@
 [project]
 name = "arai-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "The local service behind the ARAI desktop assistant"
 requires-python = ">=3.11"
 dependencies = [
   "claude-agent-sdk>=0.2.205,<0.3",
   "httpx>=0.28",
   "keyring>=25",
+  "kokoro-onnx>=0.6.1",
+  "numpy>=2.4.6",
   "pydantic>=2.10",
+  "sherpa-onnx>=2.0.4,<3",
   "websockets>=15",
 ]
 

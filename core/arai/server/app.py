@@ -24,13 +24,16 @@ log = logging.getLogger(__name__)
 
 ORIGINS = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
 DEVELOPMENT_ORIGIN = "http://localhost:1420"
+# Sent by the one window that records and plays sound.
+ATTACH_AUDIO = "attach-audio"
 
 
 class Server:
     def __init__(self, data_dir: Path, token: str, *, development: bool = False):
         self.token = token
         self.origins = [*ORIGINS, *([DEVELOPMENT_ORIGIN] if development else [])]
-        self.windows: dict[ServerConnection, asyncio.Queue[str]] = {}
+        self.windows: dict[ServerConnection, asyncio.Queue[str | bytes]] = {}
+        self.audio_window: ServerConnection | None = None
         self.assistant = Assistant(data_dir, self.broadcast)
         self.methods = self._methods()
 
@@ -42,6 +45,7 @@ class Server:
     def _methods(self) -> dict[str, Callable[..., Any | Awaitable[Any]]]:
         a = self.assistant
         gate = a.gate
+        voice = a.voice
 
         def add_memory(text: str) -> dict:
             memory = a.memory.add(text)
@@ -66,10 +70,23 @@ class Server:
             await a.drop_brain()
             account.open_sign_in()
 
+        def send(text: str, conversation_id: str | None = None) -> dict:
+            sent = a.send(text, conversation_id)
+            voice.quiet()
+            return sent
+
+        async def stop() -> None:
+            voice.quiet()
+            await a.stop()
+
+        def set_conversation(conversation_id: str | None) -> None:
+            voice.conversation_id = conversation_id
+
         return {
             "overview": a.overview,
-            "chat.send": lambda text, conversation_id=None: a.send(text, conversation_id),
-            "chat.stop": a.stop,
+            "chat.send": send,
+            "chat.stop": stop,
+            "stop_everything": a.stop_everything,
             "conversations.list": a.history.all,
             "conversations.messages": lambda id: a.history.messages(id),
             "conversations.rename": rename,
@@ -90,9 +107,21 @@ class Server:
             "api_key.set": set_key,
             "api_key.delete": delete_key,
             "local.status": a.local_status,
+            "voice.status": voice.status,
+            "voice.install": voice.install,
+            "voice.cancel_install": voice.cancel_install,
+            "voice.remove": voice.remove,
+            "voice.press": lambda check=False: voice.press(check),
+            "voice.release": voice.release,
+            "voice.mute": lambda on: voice.mute(on),
+            "voice.preview": voice.preview,
+            "voice.played": lambda id: voice.played(id),
+            "voice.mic_open": lambda open: voice.mic_changed(open),
+            "voice.mic_failed": lambda problem: voice.mic_failed(problem),
+            "voice.conversation": set_conversation,
         }
 
-    async def _answer(self, raw: str | bytes) -> str:
+    async def _answer(self, raw: str) -> str:
         request_id = None
         try:
             request = json.loads(raw)
@@ -127,7 +156,7 @@ class Server:
             await connection.close(1008, "Not allowed")
             return
 
-        queue: asyncio.Queue[str] = asyncio.Queue()
+        queue: asyncio.Queue[str | bytes] = asyncio.Queue()
         self.windows[connection] = queue
         queue.put_nowait(json.dumps({"event": "ready", "data": {}}))
 
@@ -135,13 +164,22 @@ class Server:
             while True:
                 await connection.send(await queue.get())
 
-        async def handle(raw: str | bytes) -> None:
+        async def handle(raw: str) -> None:
             queue.put_nowait(await self._answer(raw))
 
         sender = asyncio.create_task(send())
         requests: set[asyncio.Task] = set()
         try:
             async for raw in connection:
+                if isinstance(raw, bytes):
+                    # Sound from the microphone. Only the window that offered to do this sends it.
+                    if self.audio_window is connection:
+                        self.assistant.voice.feed(raw)
+                    continue
+                if raw == ATTACH_AUDIO:
+                    self.audio_window = connection
+                    self.assistant.voice.attach(queue.put_nowait)
+                    continue
                 # Each request runs on its own, so Stop works while another one waits.
                 task = asyncio.create_task(handle(raw))
                 requests.add(task)
@@ -150,6 +188,9 @@ class Server:
             pass
         finally:
             del self.windows[connection]
+            if self.audio_window is connection:
+                self.audio_window = None
+                self.assistant.voice.detach()
             sender.cancel()
 
     async def run(self, port: int, ready: Callable[[int], None], stop: asyncio.Event) -> None:
@@ -157,5 +198,7 @@ class Server:
             self._window, "127.0.0.1", port, origins=self.origins, max_size=2**20
         ) as server:
             ready(server.sockets[0].getsockname()[1])
+            voice = asyncio.create_task(self.assistant.voice.apply_settings())
             await stop.wait()
+            voice.cancel()
             await self.assistant.close()

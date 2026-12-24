@@ -14,7 +14,7 @@ from .brain import account
 from .brain.base import Brain, BrainError, Turn
 from .brain.claude import ClaudeBrain
 from .brain.local import LocalBrain
-from .config import SettingsStore
+from .config import VOICE_SETTINGS, SettingsStore
 from .database import open_database
 from .history import History
 from .memory.store import MemoryStore
@@ -25,6 +25,8 @@ from .tools.files import file_tools
 from .tools.memory import memory_tools
 from .tools.registry import ToolRegistry
 from .usage import ApiUsage
+from .voice.models import ModelStore
+from .voice.service import Voice
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +34,15 @@ MAX_MESSAGE_CHARACTERS = 200_000
 
 
 class Assistant:
-    def __init__(self, data_dir: Path, broadcast: Callable[[str, dict], None]):
+    def __init__(self, data_dir: Path, tell_windows: Callable[[str, dict], None]):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir = data_dir
+
+        def broadcast(event: str, data: dict) -> None:
+            tell_windows(event, data)
+            self.voice.on_event(event, data)
+
+        self.voice = Voice(self, tell_windows, ModelStore(data_dir / "voice"))
         self.broadcast = broadcast
         self.settings = SettingsStore(data_dir / "settings.json")
         self.db = open_database(data_dir / "arai.db")
@@ -104,6 +112,15 @@ class Assistant:
         if brain is not None:
             await brain.close()
 
+    async def prepare_brain(self) -> None:
+        """Start the brain while the user is still talking, so the answer comes sooner."""
+        if self.busy:
+            return
+        with contextlib.suppress(Exception):  # The turn itself will explain any problem.
+            if self._brain is None:
+                self._brain = self.make_brain(self.settings.current.brain)
+            await self._brain.prepare()
+
     # Conversation turns
 
     @property
@@ -115,7 +132,7 @@ class Assistant:
         """The reply being written now, for a window that opens halfway through."""
         return self._active
 
-    def send(self, text: str, conversation_id: str | None) -> dict:
+    def send(self, text: str, conversation_id: str | None, *, spoken: bool = False) -> dict:
         text = text.strip()
         if not text:
             raise ValueError("The message is empty.")
@@ -138,6 +155,7 @@ class Assistant:
             history=earlier,
             memories=[item["text"] for item in self.memory.search(text)],
             local_time=datetime.now().astimezone().strftime("%A %d %B %Y, %H:%M (UTC%z)"),
+            spoken=spoken,
         )
         self._stopping = False
         self._turn = asyncio.create_task(self._run(turn))
@@ -260,9 +278,14 @@ class Assistant:
             await brain.close()
 
     async def update_settings(self, changes: dict) -> dict:
-        await self.drop_brain()
+        if set(changes) - VOICE_SETTINGS:
+            await self.drop_brain()
+        if changes.get("voice_enabled") and not self.voice.models.ready():
+            raise ValueError("Download the voice files first.")
         updated = self.settings.update(changes).model_dump()
         self.broadcast("settings.changed", updated)
+        if set(changes) & VOICE_SETTINGS:
+            await self.voice.apply_settings()
         return updated
 
     async def delete_conversation(self, conversation_id: str) -> None:
@@ -300,10 +323,17 @@ class Assistant:
             "settings": self.settings.current.model_dump(),
             "api_spent_usd": self.usage.this_month(),
             "has_api_key": account.get_api_key() is not None,
+            "voice": self.voice.status(),
             "data_dir": os.fspath(self.data_dir),
         }
 
+    async def stop_everything(self) -> None:
+        """The emergency stop: no more talking, listening or working."""
+        self.voice.shut_off()
+        await self.stop()
+
     async def close(self) -> None:
+        await self.voice.close()
         await self.stop()
         await self.drop_brain()
         self.db.close()

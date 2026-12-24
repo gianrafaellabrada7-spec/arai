@@ -15,7 +15,7 @@ const LABELS: Record<AssistantState, string> = {
 };
 
 export function stateLabel(state: AssistantState, detail: string): string {
-  return (state === "executing" || state === "processing") && detail ? detail : LABELS[state];
+  return state !== "error" && detail ? detail : LABELS[state];
 }
 
 /** How far a segment reaches out, from 0 to 1. `at` is its place on the ring, `t` is seconds. */

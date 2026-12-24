@@ -62,6 +62,22 @@ async def test_reply_streams_and_cost_is_counted(ready, claude, events):
     assert 0 < ready.usage.this_month() < 1
 
 
+async def test_preparing_sends_nothing_and_the_reply_uses_it(ready, claude, monkeypatch):
+    connections = []
+    connect = ClaudeBrain._connect
+
+    async def count(self):
+        connections.append(1)
+        await connect(self)
+
+    monkeypatch.setattr(ClaudeBrain, "_connect", count)
+    await ready.prepare_brain()
+    assert connections == [1] and not claude.requests
+    claude.replies = [[say("ok")]]
+    _, reply = await ask(ready, "hi")
+    assert reply["text"] == "ok" and connections == [1]
+
+
 async def test_only_arai_tools_and_web_tools_are_offered(ready, claude):
     claude.replies = [[say("ok")]]
     await ask(ready, "hi")

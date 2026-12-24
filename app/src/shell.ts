@@ -48,7 +48,7 @@ export async function chooseFolder(): Promise<string | null> {
   return window.prompt("Folder path");
 }
 
-export function onShellEvent(name: "stop-everything" | "core-stopped", run: () => void): () => void {
+export function onShellEvent(name: "stop-everything" | "talk-down" | "talk-up", run: () => void): () => void {
   if (!isTauri()) return () => {};
   const stop = listen(name, run);
   return () => void stop.then((unlisten) => unlisten());

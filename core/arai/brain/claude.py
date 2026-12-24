@@ -66,6 +66,7 @@ class ClaudeBrain:
         self._position: tuple[str, str | None] | None = None
         self._session_cost = 0.0
         self._replying = False
+        self._connecting = asyncio.Lock()
         self._web_entries: dict[str, int] = {}
 
     # The model can only reach ARAI's own tools and the two web tools, and both kinds are
@@ -176,6 +177,11 @@ class ClaudeBrain:
         self._client = client
         self._session_cost = 0.0
 
+    async def prepare(self) -> None:
+        async with self._connecting:
+            if self._client is None:
+                await self._connect()
+
     async def reply(self, turn: Turn) -> AsyncIterator[str]:
         if self.budget_left and self.budget_left() <= 0:
             raise BrainError(
@@ -186,10 +192,12 @@ class ClaudeBrain:
         fresh = self._position != (turn.conversation_id, last_id) or self.budget_left is not None
         finished = False
         try:
-            if fresh or self._client is None:
-                await self.close()
-                await self._connect()
-                fresh = True
+            async with self._connecting:
+                if fresh and self._position is not None:
+                    await self._disconnect()
+                if self._client is None:
+                    await self._connect()
+                    fresh = True
             self._replying = True
             await self._client.query(turn_text(turn, include_history=fresh))
             async for text in self._read():
@@ -259,6 +267,10 @@ class ClaudeBrain:
                 await asyncio.wait_for(self._client.interrupt(), STOP_TIMEOUT_SECONDS)
 
     async def close(self) -> None:
+        async with self._connecting:
+            await self._disconnect()
+
+    async def _disconnect(self) -> None:
         client, self._client, self._position = self._client, None, None
         for entry in self._web_entries.values():
             self.tools.gate.log.update(entry, outcome="unknown", note="Stopped while running.")

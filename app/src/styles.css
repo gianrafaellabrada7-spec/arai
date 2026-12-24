@@ -132,7 +132,25 @@ nav button[aria-current] { background: var(--hull-raised); color: var(--text); b
 .choice strong { display: block; color: var(--text); font-weight: 600; }
 .panel { background: var(--hull); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
 .field { display: grid; gap: 5px; }
-.check { display: flex; gap: 10px; }
+.check { display: flex; gap: 12px; }
+
+.check { align-items: flex-start; cursor: pointer; }
+.check input { margin-top: 5px; }
+.check span { color: var(--quiet); }
+.check strong { display: block; color: var(--text); font-weight: 600; }
+.phrase { font: 600 20px/1.4 var(--display); }
+.list small { display: block; }
+.problem { color: var(--amber); }
+progress { width: 100%; accent-color: var(--cyan); }
+input[type="range"] { accent-color: var(--cyan); padding: 0; border: 0; }
+
+/* Microphone */
+.talk { user-select: none; touch-action: none; }
+.talk.listening { border-color: var(--cyan); color: var(--cyan); }
+.mic { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.mic.open { color: var(--cyan); }
+.mic button { padding: 0 6px; font-size: 12px; color: var(--text); }
+.mic-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--cyan); flex: none; box-shadow: 0 0 0 3px #22d8f533; }
 
 /* Compact window */
 .compact { height: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px; background: #071020f2; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }

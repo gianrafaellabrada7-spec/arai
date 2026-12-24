@@ -56,6 +56,25 @@ export interface Settings {
   fall_back_to_local: boolean;
   api_monthly_cap_usd: number;
   user_name: string;
+  voice_enabled: boolean;
+  wake_word: boolean;
+  voice_interrupt: boolean;
+  voice_language: "tl" | "en";
+  voice_name: string;
+  voice_speed: number;
+  microphone_id: string;
+}
+
+export interface VoiceStatus {
+  installed: boolean;
+  installing: boolean;
+  installed_mb: number;
+  total_mb: number;
+  phase: "off" | "loading" | "ready" | "listening" | "transcribing" | "answering" | "speaking";
+  mic_wanted: boolean;
+  mic_open: boolean;
+  muted: boolean;
+  problem: string;
 }
 
 export interface Overview {
@@ -67,4 +86,5 @@ export interface Overview {
   api_spent_usd: number;
   has_api_key: boolean;
   data_dir: string;
+  voice: VoiceStatus;
 }

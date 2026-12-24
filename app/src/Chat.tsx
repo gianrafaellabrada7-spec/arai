@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { openLink } from "./shell";
 import type { Approval, Message } from "./types";
 import { useAssistant } from "./useAssistant";
+import { TalkButton } from "./VoiceControls";
 
 const markdownParts: Components = {
   a: ({ href, children }) => (
@@ -120,7 +121,7 @@ export function Notice() {
 }
 
 export function Composer() {
-  const { send, stop, busy, connected, attempt, conversationId } = useAssistant();
+  const { send, stop, busy, connected, attempt, conversationId, voice } = useAssistant();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -157,7 +158,8 @@ export function Composer() {
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKey}
       />
-      {busy ? (
+      <TalkButton />
+      {busy || voice?.phase === "speaking" ? (
         <button type="button" className="stop" onClick={stop}>
           Stop
         </button>

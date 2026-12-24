@@ -5,10 +5,12 @@ mod core_process;
 use core_process::{core_connection, CoreProcess};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const COMPACT_SHORTCUT: &str = "Ctrl+Shift+Space";
+const TALK_SHORTCUT: &str = "Ctrl+Alt+A";
 const STOP_SHORTCUT: &str = "Ctrl+Shift+F12";
 
 fn show(app: &AppHandle, label: &str) {
@@ -62,13 +64,20 @@ fn set_up_shortcuts(app: &AppHandle) {
             toggle_compact(app);
         }
     });
+    let talk = shortcuts.on_shortcut(TALK_SHORTCUT, |app, _, event| {
+        let name = match event.state {
+            ShortcutState::Pressed => "talk-down",
+            ShortcutState::Released => "talk-up",
+        };
+        let _ = app.emit_to("dashboard", name, ());
+    });
     let stop = shortcuts.on_shortcut(STOP_SHORTCUT, |app, _, event| {
         if event.state == ShortcutState::Pressed {
             let _ = app.emit("stop-everything", ());
         }
     });
     // Another app may own a shortcut. The tray menu and buttons still work.
-    for problem in [compact.err(), stop.err()].into_iter().flatten() {
+    for problem in [compact.err(), talk.err(), stop.err()].into_iter().flatten() {
         eprintln!("A keyboard shortcut is unavailable: {problem}");
     }
 }
@@ -130,7 +139,15 @@ fn main() {
             // Windows ask for ARAI Core as soon as they load, so it has to be there first.
             app.manage(CoreProcess::start(app.handle()));
             for config in &app.config().app.windows {
-                WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+                WebviewWindowBuilder::from_config(app.handle(), config)?
+                    .on_permission_request(|webview, kind| match kind {
+                        // ARAI's own voice setting is the question; this lets the answer count.
+                        PermissionKind::Microphone if webview.label() == "dashboard" => {
+                            PermissionResponse::Allow
+                        }
+                        _ => PermissionResponse::Deny,
+                    })
+                    .build()?;
             }
             set_up_tray(app)?;
             set_up_shortcuts(app.handle());

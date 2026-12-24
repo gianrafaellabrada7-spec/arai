@@ -71,12 +71,12 @@ jobs:
         with:
           name: installer
           path: installer
-      - name: Let the test see inside ARAI's windows
+      - name: Let the test see inside ARAI's windows, and speak to them
         # This machine runs everything as administrator, where WebView2 only takes this from here.
         run: |
           $key = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
           New-Item -Path $key -Force | Out-Null
-          Set-ItemProperty -Path $key -Name "arai.exe" -Value "--remote-debugging-port=9333"
+          Set-ItemProperty -Path $key -Name "arai.exe" -Value "--remote-debugging-port=9333 --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=$PWD\scripts\speech\hey-arai.wav%noloop"
       - name: Install ARAI and use it
         run: uv run --no-project --with playwright --with pillow python -u scripts/test_installed_app.py installer
       - uses: actions/upload-artifact@v7

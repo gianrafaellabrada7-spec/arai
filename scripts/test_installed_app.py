@@ -9,6 +9,7 @@ its own data folder and a stand-in for Ollama, so it needs no model and no Claud
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,15 +46,14 @@ class StandInOllama(BaseHTTPRequestHandler):
         self._send({"models": [{"name": "gemma4:12b"}]})
 
     def do_POST(self):
-        messages = json.loads(self.rfile.read(int(self.headers["content-length"])))[
-            "messages"
-        ]
+        messages = json.loads(self.rfile.read(int(self.headers["content-length"])))["messages"]
+        if "read aloud" in messages[-1]["content"]:
+            self._send({"message": {"content": "A capacitor stores energy. It has two plates."}})
+            return
         if messages[-1]["role"] == "tool":
             self._send({"message": {"content": f"Result: {messages[-1]['content']}"}})
             return
-        call = {
-            "function": {"name": "create_folder", "arguments": {"path": self.folder}}
-        }
+        call = {"function": {"name": "create_folder", "arguments": {"path": self.folder}}}
         self._send({"message": {"content": "On it.", "tool_calls": [call]}})
 
 
@@ -76,13 +76,9 @@ def windows(playwright) -> dict[str, Page]:
     deadline = time.monotonic() + 60
     while True:
         try:
-            browser = playwright.chromium.connect_over_cdp(
-                f"http://127.0.0.1:{DEBUG_PORT}"
-            )
+            browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{DEBUG_PORT}")
             pages = [page for context in browser.contexts for page in context.pages]
-            found = {
-                p.evaluate("document.documentElement.dataset.window"): p for p in pages
-            }
+            found = {p.evaluate("document.documentElement.dataset.window"): p for p in pages}
             if {"dashboard", "compact"} <= found.keys():
                 return found
             browser.close()
@@ -112,9 +108,7 @@ def first_run(playwright, folder: Path) -> None:
     ImageGrab.grab().save(PICTURES / "desktop.png")
 
     navigation.get_by_text("Settings").click()
-    expect(page.get_by_text("Claude isn't signed in on this PC.")).to_be_visible(
-        timeout=60_000
-    )
+    expect(page.get_by_text("Claude isn't signed in on this PC.")).to_be_visible(timeout=60_000)
     page.get_by_text("Use the local model if Claude").click()
     expect(page.get_by_role("checkbox")).not_to_be_checked()
     page.screenshot(path=PICTURES / "settings.png")
@@ -122,9 +116,7 @@ def first_run(playwright, folder: Path) -> None:
     navigation.get_by_text("Chat").click()
     page.get_by_label("Message ARAI").fill("Hello")
     page.get_by_label("Message ARAI").press("Enter")
-    expect(page.get_by_text("Claude isn't signed in. Open Settings")).to_be_visible(
-        timeout=90_000
-    )
+    expect(page.get_by_text("Claude isn't signed in. Open Settings")).to_be_visible(timeout=90_000)
     print("ok: the packaged Claude program runs, and a missing sign-in is explained")
 
     navigation.get_by_text("Settings").click()
@@ -141,9 +133,7 @@ def first_run(playwright, folder: Path) -> None:
     navigation.get_by_text("Memory").click()
     page.get_by_label("New memory").fill("Prefers short answers")
     page.get_by_role("button", name="Remember").click()
-    expect(
-        page.get_by_role("listitem").get_by_text("Prefers short answers")
-    ).to_be_visible()
+    expect(page.get_by_role("listitem").get_by_text("Prefers short answers")).to_be_visible()
 
     page.get_by_role("button", name="New chat").click()
     page.get_by_label("Message ARAI").fill("Make a folder")
@@ -160,7 +150,8 @@ def first_run(playwright, folder: Path) -> None:
 
 
 def second_run(playwright) -> None:
-    page = windows(playwright)["dashboard"]
+    pages = windows(playwright)
+    page = pages["dashboard"]
     page.get_by_role("button", name="Make a folder", exact=True).click(timeout=60_000)
     expect(page.get_by_text("Result: Created")).to_be_visible()
     page.get_by_role("navigation").get_by_text("Memory").click()
@@ -169,6 +160,33 @@ def second_run(playwright) -> None:
     expect(page.get_by_text("Create a folder")).to_be_visible()
     page.screenshot(path=PICTURES / "activity.png")
     print("ok: chats, memory and activity survived a restart")
+    use_voice(page, pages["compact"])
+
+
+def use_voice(page: Page, compact: Page) -> None:
+    """The build server gives the browser a recording in place of a microphone."""
+    page.get_by_role("navigation").get_by_text("Settings").click()
+    page.get_by_role("button", name="Download voice").click()
+    page.get_by_text("Use voice").click(timeout=300_000)
+    print("ok: the voice files were downloaded and checked")
+    expect(page.get_by_text("Hold Ctrl+Alt+A")).to_be_visible()
+    expect(page.get_by_text("Off until you talk")).to_be_visible(timeout=60_000)
+    page.get_by_text("Answer to “Hey ARAI”").click()
+    expect(page.get_by_text("On, waiting for")).to_be_visible(timeout=30_000)
+    page.screenshot(path=PICTURES / "voice.png")
+    expect(compact.get_by_text("Listening").first).to_be_visible(timeout=30_000)
+    page.get_by_role("navigation").get_by_text("Chat").click()
+    expect(page.get_by_text(re.compile("what is a capacitor", re.IGNORECASE)).first).to_be_visible(
+        timeout=60_000
+    )
+    print("ok: ARAI woke up to its name and understood the question")
+    expect(compact.get_by_text("Speaking")).to_be_visible(timeout=60_000)
+    expect(compact.get_by_text("Ready")).to_be_visible(timeout=60_000)
+    print("ok: ARAI spoke its reply")
+    page.get_by_role("button", name="Turn off").click()
+    expect(page.get_by_role("button", name="Turn on")).to_be_visible()
+    expect(compact.get_by_label("Microphone on")).to_have_count(0)
+    print("ok: turning the microphone off closes it")
 
 
 def main() -> None:
@@ -194,11 +212,7 @@ def main() -> None:
             except BaseException:
                 ImageGrab.grab().save(PICTURES / "failure.png")
                 log = work / "data" / "arai.log"
-                print(
-                    log.read_text(encoding="utf-8")
-                    if log.is_file()
-                    else "ARAI wrote no log"
-                )
+                print(log.read_text(encoding="utf-8") if log.is_file() else "ARAI wrote no log")
                 raise
             finally:
                 stop(app)

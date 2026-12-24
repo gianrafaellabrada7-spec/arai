@@ -124,6 +124,9 @@ class LocalBrain:
         except httpx.HTTPError as error:
             raise BrainError(f"The local model stopped responding: {error}") from error
 
+    async def prepare(self) -> None:
+        pass  # Loading the model early would hold graphics memory for nothing.
+
     async def stop(self) -> None:
         self._stopped = True
 

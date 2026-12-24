@@ -33,6 +33,13 @@ def main() -> None:
             "--collect-submodules=keyring.backends",
             "--copy-metadata=keyring",
             "--copy-metadata=mcp",
+            # The speech engines bring their own libraries and pronunciation data.
+            "--collect-all=sherpa_onnx",
+            "--collect-all=kokoro_onnx",
+            "--collect-all=espeakng_loader",
+            "--collect-all=phonemizer",
+            "--copy-metadata=kokoro-onnx",
+            "--collect-data=arai",
         ]
     )
     shutil.rmtree(TARGET, ignore_errors=True)

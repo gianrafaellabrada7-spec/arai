@@ -32,8 +32,10 @@ export class CoreConnection {
     if (session !== this.session) return;
     const socket = new WebSocket(`ws://127.0.0.1:${address.port}`);
     this.socket = socket;
+    socket.binaryType = "arraybuffer";
     socket.onopen = () => socket.send(JSON.stringify({ token: address.token }));
-    socket.onmessage = (message) => this.receive(JSON.parse(message.data));
+    socket.onmessage = ({ data }) =>
+      typeof data === "string" ? this.receive(JSON.parse(data)) : this.emit("audio", data);
     socket.onclose = () => {
       if (session !== this.session) return;
       this.socket = null;
@@ -71,6 +73,15 @@ export class CoreConnection {
     const set = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, set.add(run));
     return () => set.delete(run);
+  }
+
+  /** Offer this window's microphone and loudspeaker to ARAI Voice. */
+  attachAudio(): void {
+    this.socket?.send("attach-audio");
+  }
+
+  sendAudio(samples: ArrayBuffer): void {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(samples);
   }
 
   call<T = void>(method: string, params: Record<string, unknown> = {}): Promise<T> {

@@ -1,8 +1,9 @@
 /** Live state shared by both windows. */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { runAudio } from "./audio";
 import { CoreConnection } from "./core";
-import { coreAddress, needAttention, onShellEvent } from "./shell";
-import type { Approval, AssistantState, Conversation, Message, Overview } from "./types";
+import { coreAddress, needAttention, onShellEvent, windowName } from "./shell";
+import type { Approval, AssistantState, Conversation, Message, Overview, VoiceStatus } from "./types";
 
 export interface Assistant {
   core: CoreConnection;
@@ -17,6 +18,7 @@ export interface Assistant {
   messages: Message[];
   notice: string;
   busy: boolean;
+  voice: VoiceStatus | null;
   dismissNotice: () => void;
   openConversation: (id: string | null) => Promise<void>;
   send: (text: string) => Promise<void>;
@@ -45,6 +47,20 @@ export function withDelta(messages: Message[], delta: Message): Message[] {
   return withMessage(messages, { ...delta, role: "assistant", text });
 }
 
+/** What voice is doing, when that says more than what the brain is doing. */
+export function voiceState(voice: VoiceStatus | null): Overview["state"] | null {
+  switch (voice?.phase) {
+    case "listening":
+      return { state: "listening", detail: "" };
+    case "transcribing":
+      return { state: "processing", detail: "" };
+    case "speaking":
+      return { state: "replying", detail: "Speaking" };
+    default:
+      return null;
+  }
+}
+
 export function useAssistantConnection(find = coreAddress): Assistant {
   const core = useMemo(() => new CoreConnection(find), [find]);
   const [connected, setConnected] = useState(false);
@@ -59,6 +75,8 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     messages: [],
   });
   const [notice, setNotice] = useState("");
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const microphoneId = useRef("");
 
   const attempt = useCallback(async (work: Promise<unknown>) => {
     try {
@@ -76,8 +94,10 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     const loadOverview = () =>
       core.call<Overview>("overview").then((fresh) => {
         setOverview(fresh);
+        microphoneId.current = fresh.settings.microphone_id;
         setStatus(fresh.state);
         setApprovals(fresh.approvals);
+        setVoice(fresh.voice);
         return fresh;
       });
     const update = (change: (messages: Message[]) => Message[], id: string) =>
@@ -96,6 +116,8 @@ export function useAssistantConnection(find = coreAddress): Assistant {
         setApprovals([]);
       }),
       core.on("state.changed", setStatus),
+      core.on("voice.changed", setVoice),
+      core.on("voice.heard", ({ conversation_id }) => void loadChat.current(conversation_id)),
       core.on("message.added", (m: Message) =>
         update((list) => withMessage(list, m), m.conversation_id),
       ),
@@ -112,7 +134,18 @@ export function useAssistantConnection(find = coreAddress): Assistant {
       core.on("approval.resolved", ({ id }) =>
         setApprovals((list) => list.filter((a) => a.id !== id)),
       ),
-      onShellEvent("stop-everything", () => void attempt(core.call("chat.stop"))),
+      ...(windowName() === "dashboard"
+        ? [
+            runAudio(core, () => microphoneId.current, (work) => void work.catch(() => {})),
+            onShellEvent("talk-down", () => void attempt(core.call("voice.press"))),
+            onShellEvent("talk-up", () => void attempt(core.call("voice.release"))),
+            core.on("voice.changed", ({ phase }: VoiceStatus) => {
+              // "Hey ARAI" can come while both windows are hidden, and listening must be visible.
+              if (phase === "listening") needAttention();
+            }),
+          ]
+        : []),
+      onShellEvent("stop-everything", () => void attempt(core.call("stop_everything"))),
     ];
     core.open();
     return () => {
@@ -121,7 +154,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     };
   }, [core, attempt]);
 
-  const openConversation = useCallback(
+  const loadConversation = useCallback(
     async (id: string | null) => {
       if (id === null) {
         setChat({ id: null, messages: [] });
@@ -141,6 +174,19 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     [core, attempt],
   );
 
+  // Events are subscribed once, and reach the newest version through this.
+  const loadChat = useRef(loadConversation);
+  loadChat.current = loadConversation;
+
+  const openConversation = useCallback(
+    async (id: string | null) => {
+      await loadConversation(id);
+      // What you say next belongs to the chat you are looking at.
+      await attempt(core.call("voice.conversation", { conversation_id: id }));
+    },
+    [core, attempt, loadConversation],
+  );
+
   const send = useCallback(
     async (text: string) => {
       const sent = await core.call<{ conversation_id: string }>("chat.send", {
@@ -154,7 +200,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
 
   const starting = { state: "processing", detail: "Starting" } as const;
   const waiting = { state: "processing", detail: "Waiting for your answer" } as const;
-  const live = approvals.length > 0 ? waiting : status;
+  const live = approvals.length > 0 ? waiting : (voiceState(voice) ?? status);
   const shown = connected ? live : problem ? { state: "error" as const, detail: "" } : starting;
 
   return {
@@ -169,6 +215,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     conversationId: chat.id,
     messages: chat.messages,
     notice,
+    voice,
     busy: connected && ["processing", "replying", "executing"].includes(status.state),
     dismissNotice: () => setNotice(""),
     openConversation,

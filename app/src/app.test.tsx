@@ -4,8 +4,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ApprovalCard, Composer, MessageView } from "./Chat";
 import { ConfirmButton } from "./ConfirmButton";
 import { reach } from "./Orb";
-import type { Approval, AssistantState, Message } from "./types";
-import { type Assistant, AssistantContext, withDelta, withMessage } from "./useAssistant";
+import { PHRASES, wordMistakes } from "./hearing";
+import type { Approval, AssistantState, Message, Overview, VoiceStatus } from "./types";
+import { type Assistant, AssistantContext, voiceState, withDelta, withMessage } from "./useAssistant";
+import { MicrophoneStatus } from "./VoiceControls";
 
 afterEach(cleanup);
 
@@ -88,6 +90,34 @@ test("deleting for good takes two clicks", async () => {
   expect(onConfirm).not.toHaveBeenCalled();
   await userEvent.click(screen.getByText("Delete for good"));
   expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+test("word mistakes ignore case and punctuation, and count each wrong word once", () => {
+  expect(wordMistakes("Stop muna, may tatawag.", "stop muna may tatawag")).toBe(0);
+  expect(wordMistakes("Can you check my code?", "Can you check the code")).toBe(1);
+  expect(wordMistakes("one two three", "one three")).toBe(1);
+  expect(wordMistakes("one two", "")).toBe(2);
+  expect(new Set(PHRASES).size).toBe(50);
+});
+
+test("listening shows even while an earlier reply is on screen", () => {
+  const voice = { phase: "listening" } as VoiceStatus;
+  expect(voiceState(voice)?.state).toBe("listening");
+  expect(voiceState({ ...voice, phase: "ready" })).toBeNull();
+});
+
+test("the microphone is only called on when it is really open", () => {
+  const overview = { settings: { voice_enabled: true, wake_word: true } } as Overview;
+  const show = (voice: Partial<VoiceStatus>) => {
+    cleanup();
+    const value = fakeAssistant({ overview, voice: { phase: "ready", ...voice } as VoiceStatus });
+    render(<AssistantContext value={value}><MicrophoneStatus /></AssistantContext>);
+  };
+  show({ mic_wanted: true, mic_open: false });
+  expect(screen.queryByText(/^On/)).toBeNull();
+  show({ mic_wanted: true, mic_open: true });
+  screen.getByText(/On, waiting/);
+  screen.getByText("Turn off");
 });
 
 test("every state moves the visual within its bounds", () => {

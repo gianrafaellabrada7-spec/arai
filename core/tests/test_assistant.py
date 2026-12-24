@@ -1,37 +1,9 @@
-import asyncio
-
 import pytest
 
 from arai.assistant import Assistant
 from arai.brain.base import BrainError
 
-from .helpers import next_request
-
-
-class FakeBrain:
-    """Plays a scripted reply: text to say, coroutines to run, or an error to raise."""
-
-    def __init__(self, *steps):
-        self.steps = steps
-        self.turns = []
-        self.closed = False
-        self.stopped = asyncio.Event()
-
-    async def reply(self, turn):
-        self.turns.append(turn)
-        for step in self.steps:
-            if isinstance(step, str):
-                yield step
-            elif isinstance(step, Exception):
-                raise step
-            else:
-                await step(self)
-
-    async def stop(self):
-        self.stopped.set()
-
-    async def close(self):
-        self.closed = True
+from .helpers import FakeBrain, next_request
 
 
 def use(assistant, **brains):

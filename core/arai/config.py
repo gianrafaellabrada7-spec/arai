@@ -9,6 +9,14 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 BrainName = Literal["claude_plan", "claude_api", "local"]
+VOICES = (
+    "bm_george", "bm_fable", "bm_lewis", "bm_daniel", "bf_emma", "bf_isabella",
+    "am_michael", "am_fenrir", "af_heart", "af_bella",
+)  # fmt: skip
+VOICE_SETTINGS = {
+    "voice_enabled", "wake_word", "voice_interrupt", "voice_language", "voice_name",
+    "voice_speed", "microphone_id",
+}  # fmt: skip
 
 
 def default_data_dir() -> Path:
@@ -27,6 +35,13 @@ class Settings(BaseModel):
     fall_back_to_local: bool = True
     api_monthly_cap_usd: float = Field(20.0, ge=0, le=10_000)
     user_name: str = Field("", max_length=60)
+    voice_enabled: bool = False
+    wake_word: bool = False
+    voice_interrupt: bool = True
+    voice_language: Literal["tl", "en"] = "tl"
+    voice_name: Literal[VOICES] = "bm_george"
+    voice_speed: float = Field(1.0, ge=0.7, le=1.4)
+    microphone_id: str = Field("", max_length=200)
 
     @field_validator("ollama_url")
     @classmethod

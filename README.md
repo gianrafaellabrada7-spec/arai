@@ -12,12 +12,12 @@ in a full dashboard and a small floating window, and asks before it changes anyt
 | Memory you can see, edit and delete | Built |
 | Approval cards, saved permissions and the activity log | Built |
 | Tools: list a folder, read a text file, create a folder, create a text file, search memory, save a memory, search the web, open a web page | Built |
-| Voice and "Hey ARAI" | Planned, Phase 2 |
+| Voice: push-to-talk, spoken replies you can interrupt, and "Hey ARAI" | Built |
 | Camera and screen | Planned, Phase 3 |
 | Opening apps and controlling the PC | Planned, Phase 4 |
 | Obsidian, tasks and project awareness | Planned, Phase 5 |
 
-ARAI has no microphone, camera or screen access in this version. Web search and web pages need a
+ARAI has no camera or screen access in this version. The microphone is off until you turn voice on. Web search and web pages need a
 Claude brain. The local model uses only the other tools.
 
 ## Install
@@ -35,10 +35,23 @@ You need 64-bit Windows 10 or 11, and about 1 GB of free space. Python and Node.
 To also have a free local model, install [Ollama](https://ollama.com/download) and run
 `ollama pull gemma4:12b`. ARAI uses it when you choose it, or when Claude can't be reached.
 
+## Set up voice
+
+1. In **Settings**, under **Voice**, choose **Download voice** (936 MB, once). It takes about 1.5 GB
+   of disk space, and about 2 GB of memory while voice is on.
+2. Tick **Use voice**. Tick **Answer to "Hey ARAI"** as well if you want to call it by name.
+3. Choose **Check how well ARAI hears you** and read some of the 50 phrases to see how accurate it is
+   with your voice and microphone.
+
+Everything you say is turned into text on this PC. A Claude brain gets the text, never the sound.
+
 ## Use
 
 - **Ctrl+Shift+Space** shows or hides the floating window.
-- **Ctrl+Shift+F12** stops whatever ARAI is doing. So do the Stop buttons and the tray menu.
+- **Ctrl+Alt+A** is push-to-talk. Hold it while you speak, or tap it and ARAI listens until you stop.
+- Say something while ARAI is talking and it stops to listen. "Stop" or "tama na" ends it.
+- **Ctrl+Shift+F12** stops whatever ARAI is doing and turns the microphone off. So does **Stop what
+  ARAI is doing** in the tray menu.
 - Closing a window keeps ARAI in the tray. Choose **Quit** in the tray menu to end it.
 
 ARAI searches the web and its own memory without asking. It asks before reading a folder you haven't
@@ -51,6 +64,10 @@ or run commands.
 - **"Your Claude usage limit has been reached"**: ARAI shares your plan's limits. Wait, choose a
   lighter Claude model in Settings, or switch to the local model.
 - **The local model isn't ready**: Settings says whether Ollama is stopped or the model is missing.
+- **ARAI stops itself while talking**: it is hearing its own voice. Use a headset, or untick **Stop
+  talking when I speak**.
+- **No sound from the microphone**: in Windows Settings, under Privacy & security, Microphone, let
+  desktop apps use it.
 - **Anything else**: the log is `%APPDATA%\ARAI\arai.log`.
 
 Your chats, memories and activity stay in `%APPDATA%\ARAI`. Uninstalling ARAI leaves that folder,

@@ -16,6 +16,8 @@ class Turn:
     history: list[dict] = field(default_factory=list)
     memories: list[str] = field(default_factory=list)
     local_time: str = ""
+    # The user spoke, and the reply will be read aloud.
+    spoken: bool = False
 
 
 class BrainError(Exception):
@@ -29,6 +31,10 @@ class BrainError(Exception):
 class Brain(Protocol):
     def reply(self, turn: Turn) -> AsyncIterator[str]:
         """Yield the answer as it is written. Raises BrainError if it can't finish."""
+        ...
+
+    async def prepare(self) -> None:
+        """Get ready, so the next reply starts sooner. Sends nothing."""
         ...
 
     async def stop(self) -> None:
