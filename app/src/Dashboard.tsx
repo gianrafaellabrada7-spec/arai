@@ -1,0 +1,121 @@
+import { useState } from "react";
+import { ActivityPage } from "./ActivityPage";
+import { Approvals, Composer, Messages, Notice } from "./Chat";
+import { MemoryPage } from "./MemoryPage";
+import { Orb, stateLabel } from "./Orb";
+import { SettingsPage } from "./SettingsPage";
+import { showCompact } from "./shell";
+import type { BrainName, Conversation } from "./types";
+import { useAssistant } from "./useAssistant";
+import { MicrophoneStatus } from "./VoiceControls";
+
+const PAGES = ["Chat", "Memory", "Activity", "Settings"] as const;
+type Page = (typeof PAGES)[number];
+
+const BRAINS: Record<BrainName, string> = {
+  claude_plan: "Claude, your plan",
+  claude_api: "Claude, API key",
+  local: "Local model",
+};
+
+function ConversationRow({ conversation, onOpen }: { conversation: Conversation; onOpen: () => void }) {
+  const { core, attempt, conversationId, openConversation } = useAssistant();
+  const [confirming, setConfirming] = useState(false);
+  const remove = async () => {
+    if (await attempt(core.call("conversations.delete", { id: conversation.id }))) {
+      if (conversationId === conversation.id) await openConversation(null);
+    }
+    setConfirming(false);
+  };
+  if (confirming) {
+    return (
+      <li className="confirm">
+        <span>Delete this chat?</span>
+        <button onClick={() => setConfirming(false)}>Keep</button>
+        <button className="danger" onClick={() => void remove()}>
+          Delete
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li className={conversationId === conversation.id ? "current" : ""}>
+      <button className="title" onClick={onOpen} title={conversation.title}>
+        {conversation.title}
+      </button>
+      <button className="delete" onClick={() => setConfirming(true)} aria-label={`Delete ${conversation.title}`}>
+        ×
+      </button>
+    </li>
+  );
+}
+
+function ChatPage() {
+  const { state, detail, messages } = useAssistant();
+  const empty = messages.length === 0;
+  return (
+    <div className={`chat ${empty ? "empty" : ""}`}>
+      <div className="presence">
+        <Orb state={state} detail={detail} size={empty ? 260 : 104} />
+        <p aria-live="polite">{stateLabel(state, detail)}</p>
+      </div>
+      <Messages />
+      <Approvals />
+      <Composer />
+    </div>
+  );
+}
+
+export function Dashboard() {
+  const { conversations, openConversation, overview, approvals } = useAssistant();
+  const [page, setPage] = useState<Page>("Chat");
+  const openChat = (id: string | null) => {
+    setPage("Chat");
+    void openConversation(id);
+  };
+  return (
+    <div className="dashboard">
+      <aside>
+        <h1>ARAI</h1>
+        <nav>
+          {PAGES.map((name) => (
+            <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => setPage(name)}>
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="chats">
+          <button className="new" onClick={() => openChat(null)}>
+            New chat
+          </button>
+          <ul>
+            {conversations.map((c) => (
+              <ConversationRow key={c.id} conversation={c} onOpen={() => openChat(c.id)} />
+            ))}
+          </ul>
+        </div>
+        <dl className="status">
+          <dt>Brain</dt>
+          <dd>{overview ? BRAINS[overview.settings.brain] : "Starting"}</dd>
+          <dt>Microphone</dt>
+          <dd>
+            <MicrophoneStatus />
+          </dd>
+          <dt>Camera</dt>
+          <dd>Off (Phase 3)</dd>
+        </dl>
+        <button className="quiet" onClick={showCompact}>
+          Compact window
+        </button>
+      </aside>
+      <main>
+        <Notice />
+        {page !== "Chat" && approvals.length > 0 && <Approvals />}
+        {page === "Chat" && <ChatPage />}
+        {page === "Memory" && <MemoryPage />}
+        {page === "Activity" && <ActivityPage />}
+        {page === "Settings" && overview && <SettingsPage overview={overview} />}
+      </main>
+    </div>
+  );
+}
