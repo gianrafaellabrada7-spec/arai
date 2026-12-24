@@ -1,0 +1,65 @@
+name: Windows build
+
+on:
+  push:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Check and test ARAI Core
+        working-directory: core
+        run: |
+          uv sync --locked
+          uv run ruff check . ../scripts
+          if ($LASTEXITCODE) { exit 1 }
+          uv run pytest -q
+      - name: Package ARAI Core
+        run: uv run --project core python scripts/build_core.py
+
+      - name: Test the windows
+        working-directory: app
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit 1 }
+          npm test
+      - name: Build the installer
+        working-directory: app
+        run: npm run tauri -- build --config src-tauri/tauri.release.conf.json
+
+      - name: Install ARAI and use it
+        run: uv run --no-project --with playwright --with pillow python -u scripts/test_installed_app.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: pictures/
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ARAI-installer
+          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
+          retention-days: 30
