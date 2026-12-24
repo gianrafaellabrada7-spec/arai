@@ -181,7 +181,7 @@ def main() -> None:
     assert APP.is_file(), f"The installer didn't create {APP}"
     print("ok: installed")
 
-    work = Path(tempfile.mkdtemp())
+    work = Path(tempfile.mkdtemp()).resolve()
     StandInOllama.folder = str(work / "Made by ARAI")
     ollama = ThreadingHTTPServer(("127.0.0.1", 11434), StandInOllama)
     threading.Thread(target=ollama.serve_forever, daemon=True).start()
