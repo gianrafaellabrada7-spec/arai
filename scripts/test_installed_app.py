@@ -1,9 +1,10 @@
-"""Install ARAI on this Windows PC and use it the way a person would.
+r"""Install ARAI on this Windows PC and use it the way a person would.
 
-Made for the build server. It uses its own data folder and a stand-in for Ollama, so it
-needs no model and no Claude account:
+Made for the build server, which turns on remote debugging for ARAI's windows first. It uses
+its own data folder and a stand-in for Ollama, so it needs no model and no Claude account:
 
-  uv run --no-project --with playwright --with pillow python scripts/test_installed_app.py
+  uv run --no-project --with playwright --with pillow \
+    python scripts/test_installed_app.py FOLDER_WITH_THE_INSTALLER
 """
 
 import json
@@ -67,14 +68,7 @@ def running(program: str) -> bool:
 
 
 def start(data: Path) -> subprocess.Popen:
-    return subprocess.Popen(
-        [APP],
-        env={
-            **os.environ,
-            "ARAI_DATA_DIR": str(data),
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={DEBUG_PORT}",
-        },
-    )
+    return subprocess.Popen([APP], env={**os.environ, "ARAI_DATA_DIR": str(data)})
 
 
 def windows(playwright) -> dict[str, Page]:
@@ -134,7 +128,7 @@ def first_run(playwright, folder: Path) -> None:
     print("ok: the packaged Claude program runs, and a missing sign-in is explained")
 
     navigation.get_by_text("Settings").click()
-    page.get_by_label("Claude, with an API key").check()
+    page.get_by_label("Claude, with an API key").click()
     page.get_by_label("Claude API key").fill("sk-ant-api-not-a-real-key")
     page.get_by_role("button", name="Save key").click()
     expect(page.get_by_text("A key is saved")).to_be_visible()
@@ -142,7 +136,7 @@ def first_run(playwright, folder: Path) -> None:
     expect(page.get_by_label("Claude API key")).to_be_visible()
     print("ok: a key can be stored in and removed from Windows Credential Manager")
 
-    page.get_by_label("Local model Free").check()
+    page.get_by_text("Free and private").click()
     expect(page.get_by_text("Ready to use.")).to_be_visible()
     navigation.get_by_text("Memory").click()
     page.get_by_label("New memory").fill("Prefers short answers")
@@ -181,9 +175,7 @@ def main() -> None:
     if sys.platform != "win32":
         sys.exit("This test installs the Windows app, so it only runs on Windows.")
     PICTURES.mkdir(exist_ok=True)
-    installers = list(
-        (ROOT / "app/src-tauri/target/release/bundle/nsis").glob("*-setup.exe")
-    )
+    installers = list(Path(sys.argv[1]).glob("*-setup.exe"))
     assert len(installers) == 1, f"Expected one installer, found {installers}"
     subprocess.run([installers[0], "/S"], check=True, timeout=300)
     assert APP.is_file(), f"The installer didn't create {APP}"

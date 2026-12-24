@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   build:
+    name: Test and build
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -49,17 +50,62 @@ jobs:
       - name: Build the installer
         working-directory: app
         run: npm run tauri -- build --config src-tauri/tauri.release.conf.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
+          compression-level: 0
+          retention-days: 7
 
+  try:
+    name: Install and use it
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: installer
+      - name: Let the test see inside ARAI's windows
+        # This machine runs everything as administrator, where WebView2 only takes this from here.
+        run: |
+          $key = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name "arai.exe" -Value "--remote-debugging-port=9333"
       - name: Install ARAI and use it
-        run: uv run --no-project --with playwright --with pillow python -u scripts/test_installed_app.py
+        run: uv run --no-project --with playwright --with pillow python -u scripts/test_installed_app.py installer
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pictures
           path: pictures/
           retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ARAI-installer
-          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
-          retention-days: 30
+
+  publish:
+    name: Publish a new version
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+      - name: Publish the installer, once for each version number
+        run: |
+          version="v$(jq -r .version app/src-tauri/tauri.conf.json)"
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "$version is already published. Raise the version number to publish again."
+            exit 0
+          fi
+          (cd pictures && zip -qr ../test-pictures.zip .)
+          gh release create "$version" installer/*.exe test-pictures.zip \
+            --target "$GITHUB_SHA" --title "ARAI $version" \
+            --notes "Installed and tried on a clean Windows machine before publishing. Setup steps are in the README."

@@ -24,8 +24,8 @@ Claude brain. The local model uses only the other tools.
 
 You need 64-bit Windows 10 or 11, and about 1 GB of free space. Python and Node.js are not needed.
 
-1. Open the repository's **Actions** tab, choose the newest green **Windows build**, and download
-   **ARAI-installer** at the bottom of its page. Unzip it and run the file inside.
+1. Open the repository's **Releases** page, download the newest `ARAI_..._x64-setup.exe`, and run
+   it.
 2. Windows may say "Windows protected your PC", because the installer isn't signed with a paid
    certificate. Choose **More info**, then **Run anyway**.
 3. Open ARAI, go to **Settings**, and choose **Sign in to Claude**. Claude's own window opens your
@@ -78,5 +78,6 @@ npm run tauri -- build --config src-tauri/tauri.release.conf.json
 ```
 
 Every push builds the installer on GitHub, installs it on a clean Windows machine, and uses it
-through `scripts/test_installed_app.py`. The reasons behind the design are in
+through `scripts/test_installed_app.py`. If that passes and the version in
+`app/src-tauri/tauri.conf.json` is new, it is published as a release. The reasons behind the design are in
 [docs/decisions](docs/decisions).
