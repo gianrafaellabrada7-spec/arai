@@ -11,7 +11,7 @@
 trained a wake word for openWakeWord. The graphics route needs over 1 GB of extra NVIDIA files and
 competes with the local model and games for memory. On a slow 4-core cloud machine the processor
 wrote down a 4 second question in 2 seconds, so a desktop processor should be faster. The keyword
-spotter needs no training: but it can miss
+spotter needs no training, but it can miss
 the name depending on the exact moment you start speaking, so four listeners run a fraction of a
 second apart. On 132 tries with made-up voices they heard the name 127 times (118 with noise), where
 one alone heard 110 (105 with noise). In 132 tries with other, similar-sounding speech they were
