@@ -30,5 +30,5 @@ is really open, not whether it should be.
 video. ARAI says that it needs approval, and the answer is a click.
 
 **Before sharing ARAI:** kokoro-onnx uses espeak-ng, which is under the GPL, and the wake word model
-was trained on GigaSpeech, whose terms limit it to non-commercial research. Both need another look
-before ARAI goes to other people.
+was trained on [GigaSpeech](https://huggingface.co/datasets/speechcolab/gigaspeech), whose audio is
+offered for non-commercial research and education. Check both before ARAI goes to other people.
