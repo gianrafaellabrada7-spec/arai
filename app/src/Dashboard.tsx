@@ -12,7 +12,7 @@ const PAGES = ["Chat", "Memory", "Activity", "Settings"] as const;
 type Page = (typeof PAGES)[number];
 
 const BRAINS: Record<BrainName, string> = {
-  claude_plan: "Claude, on your plan",
+  claude_plan: "Claude, your plan",
   claude_api: "Claude, API key",
   local: "Local model",
 };
