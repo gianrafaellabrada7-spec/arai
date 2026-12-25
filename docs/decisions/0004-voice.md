@@ -7,6 +7,8 @@
 | Speech or silence | Silero VAD |
 | ARAI's voice | Kokoro 82M through kokoro-onnx |
 
+[Decision 5](0005-seeing-and-hearing.md) adds a second listener and a second voice model.
+
 **What changed from the plan.** The plan put Whisper on the graphics card with faster-whisper, and
 trained a wake word for openWakeWord. The graphics route needs over 1 GB of extra NVIDIA files and
 competes with the local model and games for memory. On a slow 4-core cloud machine the processor

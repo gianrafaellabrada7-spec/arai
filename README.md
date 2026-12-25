@@ -13,17 +13,18 @@ in a full dashboard and a small floating window, and asks before it changes anyt
 | Approval cards, saved permissions and the activity log | Built |
 | Tools: list a folder, read a text file, create a folder, create a text file, search memory, save a memory, search the web, open a web page | Built |
 | Voice: push-to-talk, spoken replies you can interrupt, and "Hey ARAI" | Built |
+| Camera and screen: ARAI takes one look when you ask about something in front of you | Built |
+| Opening files, in folders you add or with your approval | Built |
 | Create: a 3D space where ARAI makes objects you shape with your hands or the mouse | Built, see its limits below |
-| Camera and screen | Planned, Phase 3 |
-| Opening apps and controlling the PC | Planned, Phase 4 |
+| Opening other apps and controlling the PC | Planned, Phase 4 |
 | Obsidian, tasks and project awareness | Planned, Phase 5 |
 
-ARAI has no camera or screen access in this version. The microphone is off until you turn voice on. Web search and web pages need a
-Claude brain. The local model uses only the other tools.
+The microphone and the camera are off until you turn them on in Settings. Web search and web pages
+need a Claude brain. The local model uses only the other tools.
 
 ## Install
 
-You need 64-bit Windows 10 or 11, and about 1 GB of free space. Python and Node.js are not needed.
+You need 64-bit Windows 10 or 11, and about 1 GB of free space (5 GB while setting up voice). Python and Node.js are not needed.
 
 1. Open the repository's **Releases** page, download the newest `ARAI_..._x64-setup.exe`, and run
    it.
@@ -38,11 +39,19 @@ To also have a free local model, install [Ollama](https://ollama.com/download) a
 
 ## Set up voice
 
-1. In **Settings**, under **Voice**, choose **Download voice** (936 MB, once). It takes about 1.5 GB
-   of disk space, and about 2 GB of memory while voice is on.
+1. In **Settings**, under **Voice**, choose **Download voice** (1.85 GB, once). It takes about 2.7 GB
+   of disk space, and about 3 GB of memory while voice is on.
 2. Tick **Use voice**. Tick **Answer to "Hey ARAI"** as well if you want to call it by name.
 3. Choose **Check how well ARAI hears you** and read some of the 50 phrases to see how accurate it is
    with your voice and microphone.
+
+4. Pick **ARAI's voice** and choose **Hear this voice**. The "More natural" ones are the newer model.
+   The British ones sound more like a butler, but more robotic too.
+
+If you had voice in version 0.2, only the 915 MB of new files are downloaded.
+
+Two models listen to you: one is best at English and Filipino, the other knows Bisaya. ARAI's brain
+gets both versions when they differ, and works out what you meant.
 
 Everything you say is turned into text on this PC. A Claude brain gets the text, never the sound.
 
@@ -56,8 +65,23 @@ Everything you say is turned into text on this PC. A Claude brain gets the text,
 - Closing a window keeps ARAI in the tray. Choose **Quit** in the tray menu to end it.
 
 ARAI searches the web and its own memory without asking. It asks before reading a folder you haven't
-allowed, creating or replacing a file, saving a memory, or opening a web page. It can't delete files
+allowed, creating or replacing a file, saving a memory, opening a web page, or looking through the
+camera or at your screen. It can't delete files
 or run commands.
+
+## Let ARAI see, and open files
+
+- **Camera:** tick **Use the camera** in Settings, then ask something like "what am I holding?" ARAI
+  asks first, opens the camera, takes one photo, and closes it. A light in both windows shows when the
+  camera is on, and **Turn off** closes it at once.
+- **Screen:** ask "what's on my screen?" ARAI asks first, moves its own windows out of the picture,
+  and takes one screenshot of the screen your mouse is on.
+- **Files:** in Settings, under **Folders and other permissions**, choose **Add a folder**. ARAI may
+  find, read and open files there without asking. Elsewhere it asks each time. Code and scripts open
+  in VS Code or Notepad and are never run. Programs and unusual files always need your approval.
+
+The chat shows every picture ARAI took. With a Claude brain that picture goes to Anthropic with your
+question. The local model keeps it on this PC, if it can see pictures.
 
 ## Create things with your hands
 
