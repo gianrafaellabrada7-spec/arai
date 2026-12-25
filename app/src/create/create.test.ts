@@ -57,6 +57,9 @@ function setUp() {
     pick: ({ x, y }: Point) => (Math.abs(x - 0.5) < 0.1 && Math.abs(y - 0.5) < 0.1 ? 1 : null),
     placement: () => place,
     shift: (_: Vec3, a: Point, b: Point): Vec3 => [(b.x - a.x) * 100, (a.y - b.y) * 100, 0],
+    takeCorner: vi.fn(() => false),
+    pullCorner: vi.fn(),
+    dropCorner: vi.fn(),
     sideAlong: (_: number, { x }: Point) => (x ? 0 : 1) as 0 | 1,
     preview: (_: number, next: Placement) => void (place = next),
     aspect: () => 1,
@@ -162,4 +165,16 @@ test("snapping gives whole steps, measured from the floor, and leaves the other 
   expect(taller.size[1]).toBe(35);
   expect(snapSize(start, resized(start, 0.01, 0), 5).size[0]).toBe(5);
   expect(snapPosition(start, 0)).toBe(start);
+});
+
+test("a pinch on a corner pulls it, and the other hand doesn't interfere", () => {
+  const { stage, manipulator, release, at } = setUp();
+  stage.takeCorner.mockReturnValue(true);
+  manipulator.update([at(1, 0.4, 0.5)]);
+  manipulator.update([at(1, 0.45, 0.5), at(2, 0.5, 0.5)]);
+  expect(manipulator.doing).toBe("corner");
+  expect(stage.pullCorner).toHaveBeenLastCalledWith(expect.objectContaining({ id: 1, x: 0.45 }));
+  manipulator.update([at(2, 0.5, 0.5)]);
+  expect(stage.dropCorner).toHaveBeenCalledOnce();
+  expect(release).not.toHaveBeenCalled();
 });

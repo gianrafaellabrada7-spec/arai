@@ -55,3 +55,6 @@
 .own-color > input { flex: 1; height: 30px; padding: 2px; }
 .own-color > button { padding: 4px 8px; font-size: 12px; }
 .hands input[type="range"] { width: 100%; }
+.inspector details > .row { display: flex; gap: 8px; }
+.inspector button[aria-pressed="true"] { background: var(--hull-raised); color: var(--accent); }
+.inspector details > p { color: var(--quiet); }

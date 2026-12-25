@@ -16,6 +16,17 @@ or on the processor if that fails. This keeps the camera picture out of Core and
 steady pointers, and `manipulate.ts` decides what they do. The last two know nothing about MediaPipe
 or 3D drawing, so either can be replaced and both are tested without a camera.
 
+**Shapes are numbers, never code.** An object is a named shape, an outline of up to 160 corners
+(pushed out from the front or the top, or spun around the upright axis), or a model of up to 60 such
+parts. A brain can look something up on the web and describe it this way. Core checks every number,
+refuses outlines that cross themselves, and nothing from a brain or a page is ever run. We considered
+downloading ready 3D files instead. They would be more detailed, but they bring licences, large
+downloads and a file parser that has to be safe with files from strangers.
+
+`forms.py` holds the rules, `forms.ts` the outlines of the ready shapes and `geometry.ts` the drawing.
+Outlines are kept as parts of the object's own box, so stretching works the same for every shape. A
+model is one object, so moving, copying and undoing it needed nothing new.
+
 **Grain is removed first.** In dim light the model found no hands at all, even still ones, because of
 the grain in the picture. Darkness alone matters little. The window now gives the model a copy
 640 pixels wide with a 1.5 pixel blur. Measured on 72 simulated frames for each light, with photos of

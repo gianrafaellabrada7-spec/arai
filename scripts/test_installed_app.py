@@ -185,6 +185,14 @@ def create(page: Page) -> None:
     expect(page.get_by_label("Width")).to_have_value("35")
     print("ok: a box can be made, resized and undone in the 3D space")
 
+    page.get_by_label("Sides").fill("6")
+    page.get_by_label("Sides").press("Enter")
+    expect(page.get_by_label("Kind")).to_have_value("prism")
+    page.get_by_role("button", name="Edit corners").click()
+    page.get_by_role("button", name="Done", exact=True).click()
+    page.screenshot(path=PICTURES / "hexagon.png")
+    print("ok: a box can become a hexagon")
+
     page.get_by_role("button", name="Use my hands").click()
     expect(page.get_by_text("The camera is off")).to_be_visible()
     navigation.get_by_text("Settings").click()
