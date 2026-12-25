@@ -1,8 +1,8 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openLink } from "./shell";
-import type { Approval, Message } from "./types";
+import type { Approval, Message, Picture } from "./types";
 import { useAssistant } from "./useAssistant";
 import { TalkButton } from "./VoiceControls";
 
@@ -40,16 +40,28 @@ export function MessageView({ message }: { message: Message }) {
   );
 }
 
+function PictureView({ picture }: { picture: Picture }) {
+  return (
+    <figure className="seen">
+      <img src={`data:image/jpeg;base64,${picture.jpeg}`} alt={`What ARAI saw on your ${picture.source}`} />
+      <figcaption>What ARAI saw. It goes away with your next message.</figcaption>
+    </figure>
+  );
+}
+
 export function Messages() {
-  const { messages } = useAssistant();
+  const { messages, picture } = useAssistant();
   const list = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
   useEffect(() => {
     const element = list.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [messages]);
+  }, [messages, picture]);
 
+  // The picture belongs with the question, above the answer being written.
+  const last = messages.at(-1);
+  const answer = picture && last?.role === "assistant" ? last : null;
   return (
     <div
       className="messages"
@@ -59,8 +71,12 @@ export function Messages() {
       }}
     >
       {messages.map((message) => (
-        <MessageView key={message.id} message={message} />
+        <Fragment key={message.id}>
+          {message === answer && picture && <PictureView picture={picture} />}
+          <MessageView message={message} />
+        </Fragment>
       ))}
+      {!answer && picture && <PictureView picture={picture} />}
     </div>
   );
 }

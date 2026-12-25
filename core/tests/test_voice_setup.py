@@ -121,5 +121,17 @@ def test_replies_are_cut_into_sentences_as_they_arrive():
     ]  # fmt: skip
 
 
+def test_the_first_words_are_said_without_waiting_for_the_next_sentence():
+    def heard_after(reply):
+        speech = SpeechText()
+        return speech.add(reply)
+
+    assert heard_after("Ayos lang ako.") == ["Ayos lang ako."]
+    long = "A capacitor stores energy in an electric field, much like"
+    assert heard_after(long) == ["A capacitor stores energy in an electric field,"]
+    for unfinished in ("Well, it", "Dr.", "It is 3.", "See `a.b, c"):
+        assert heard_after(unfinished) == []
+
+
 def test_symbols_are_not_read_aloud():
     assert speakable("## Use `x_y` at https://www.example.com/a?b=1") == "Use x_y at example.com"

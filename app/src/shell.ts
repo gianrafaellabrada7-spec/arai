@@ -37,6 +37,10 @@ export function needAttention(): void {
   if (isTauri()) void invoke("need_attention");
 }
 
+export async function leaveOutOfPictures(on: boolean): Promise<void> {
+  if (isTauri()) await invoke("leave_out_of_pictures", { on });
+}
+
 export function openLink(url: string): void {
   if (!/^https?:\/\//i.test(url)) return;
   if (isTauri()) void openUrl(url);
@@ -44,7 +48,7 @@ export function openLink(url: string): void {
 }
 
 export async function chooseFolder(): Promise<string | null> {
-  if (isTauri()) return open({ directory: true, title: "Choose a folder ARAI may read" });
+  if (isTauri()) return open({ directory: true, title: "Choose a folder ARAI may read and open files from" });
   return window.prompt("Folder path");
 }
 

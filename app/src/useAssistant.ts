@@ -3,8 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { runAudio } from "./audio";
 import { runCamera } from "./camera";
 import { CoreConnection } from "./core";
-import { coreAddress, needAttention, onShellEvent, windowName } from "./shell";
-import type { Approval, AssistantState, CameraStatus, Conversation, Message, Overview, VoiceStatus } from "./types";
+import { coreAddress, leaveOutOfPictures, needAttention, onShellEvent, windowName } from "./shell";
+import type { Approval, AssistantState, CameraStatus, Conversation, Message, Overview, Picture, VoiceStatus } from "./types";
 
 export interface Assistant {
   core: CoreConnection;
@@ -21,6 +21,7 @@ export interface Assistant {
   busy: boolean;
   voice: VoiceStatus | null;
   camera: CameraStatus;
+  picture: Picture | null;
   dismissNotice: () => void;
   openConversation: (id: string | null) => Promise<void>;
   send: (text: string) => Promise<void>;
@@ -79,6 +80,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
   const [notice, setNotice] = useState("");
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [camera, setCamera] = useState<CameraStatus>({ open: false, uses: [] });
+  const [picture, setPicture] = useState<Picture | null>(null);
   const microphoneId = useRef("");
   const cameraId = useRef("");
 
@@ -125,9 +127,11 @@ export function useAssistantConnection(find = coreAddress): Assistant {
       core.on("voice.changed", setVoice),
       core.on("camera.changed", setCamera),
       core.on("voice.heard", ({ conversation_id }) => void loadChat.current(conversation_id)),
-      core.on("message.added", (m: Message) =>
-        update((list) => withMessage(list, m), m.conversation_id),
-      ),
+      core.on("message.added", (m: Message) => {
+        if (m.role === "user") setPicture(null);
+        update((list) => withMessage(list, m), m.conversation_id);
+      }),
+      core.on("picture.taken", setPicture),
       core.on("message.delta", (m: Message) =>
         update((list) => withDelta(list, m), m.conversation_id),
       ),
@@ -150,6 +154,10 @@ export function useAssistantConnection(find = coreAddress): Assistant {
             core.on("voice.changed", ({ phase }: VoiceStatus) => {
               // "Hey ARAI" can come while both windows are hidden, and listening must be visible.
               if (phase === "listening") needAttention();
+            }),
+            core.on("screen.look", async ({ on }) => {
+              await leaveOutOfPictures(on);
+              if (on) await core.call("screen.windows_aside");
             }),
             core.on("camera.changed", ({ open }: CameraStatus) => {
               if (open) needAttention();
@@ -228,6 +236,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     notice,
     voice,
     camera,
+    picture: picture?.conversation_id === chat.id ? picture : null,
     busy: connected && ["processing", "replying", "executing"].includes(status.state),
     dismissNotice: () => setNotice(""),
     openConversation,

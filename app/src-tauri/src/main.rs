@@ -39,6 +39,14 @@ fn hide_compact(app: AppHandle) {
     }
 }
 
+/// Leave ARAI's own windows out of a picture of the screen, so it shows what is behind them.
+#[tauri::command]
+fn leave_out_of_pictures(app: AppHandle, on: bool) {
+    for window in app.webview_windows().values() {
+        let _ = window.set_content_protected(on);
+    }
+}
+
 /// Bring up the small window if a request for approval would otherwise go unseen.
 #[tauri::command]
 fn need_attention(app: AppHandle) {
@@ -133,7 +141,8 @@ fn main() {
             core_connection,
             show_window,
             hide_compact,
-            need_attention
+            need_attention,
+            leave_out_of_pictures
         ])
         .setup(|app| {
             // Windows ask for ARAI Core as soon as they load, so it has to be there first.

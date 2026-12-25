@@ -124,6 +124,7 @@ class Server:
             "camera.changed": lambda uses: camera.changed(uses),
             "camera.photo": lambda id, image="", problem="": camera.photo(id, image, problem),
             "camera.off": camera.shut_off,
+            "screen.windows_aside": a.screen.windows_aside,
         }
 
     async def _answer(self, raw: str) -> str:

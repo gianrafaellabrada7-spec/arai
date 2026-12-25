@@ -1,5 +1,6 @@
 """A model running on this PC through Ollama. Nothing leaves the computer."""
 
+import base64
 import json
 from collections.abc import AsyncIterator
 
@@ -89,6 +90,16 @@ class LocalBrain:
                 messages.append(
                     {"role": "tool", "tool_name": function["name"], "content": result.text}
                 )
+                if result.picture:
+                    # Ollama only takes pictures from the user's side of the chat.
+                    data = base64.b64encode(result.picture).decode()
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": "<context>\nThe picture\n</context>",
+                            "images": [data],
+                        }
+                    )
         raise BrainError("The local model kept using tools without finishing, so I stopped it.")
 
     async def _stream(self, messages: list[dict]) -> AsyncIterator[dict]:

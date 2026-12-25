@@ -60,3 +60,13 @@ def is_private(path: Path, data_dir: Path) -> bool:
 def folder_keys(kind: str, folder: Path) -> tuple[str, ...]:
     """Permission keys for a folder and every folder above it, narrowest first."""
     return tuple(f"{kind}:{os.path.normcase(p)}" for p in (folder, *folder.parents))
+
+
+def folders_in(grants: list[dict]) -> list[str]:
+    """The folders the user has let ARAI read, without the ones inside another."""
+    folders = [Path(g["key"].split(":", 1)[1]) for g in grants if g["key"].startswith("read:")]
+    return [
+        os.fspath(folder)
+        for folder in sorted(folders)
+        if not any(folder != other and folder.is_relative_to(other) for other in folders)
+    ]

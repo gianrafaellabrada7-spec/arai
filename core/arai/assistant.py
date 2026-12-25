@@ -21,11 +21,14 @@ from .memory.store import MemoryStore
 from .permissions.activity import ActivityLog
 from .permissions.gate import PermissionGate
 from .permissions.paths import folder_keys, is_private, resolve
-from .tools.files import file_tools
+from .tools.files import FOLDER_LABEL, file_tools
 from .tools.memory import memory_tools
+from .tools.opening import opening_tools
 from .tools.registry import ToolRegistry
+from .tools.vision import vision_tools
 from .usage import ApiUsage
 from .vision.camera import Camera
+from .vision.screen import Screen
 from .voice.models import ModelStore
 from .voice.service import Voice
 
@@ -47,6 +50,7 @@ class Assistant:
         self.broadcast = broadcast
         self.settings = SettingsStore(data_dir / "settings.json")
         self.camera = Camera(lambda: self.settings.current.camera_enabled, broadcast)
+        self.screen = Screen(broadcast)
         self.db = open_database(data_dir / "arai.db")
         self.history = History(self.db)
         self.memory = MemoryStore(self.db)
@@ -57,7 +61,9 @@ class Assistant:
         self.tools = ToolRegistry(self.gate, self._tool_running)
         self.tools.add(
             *file_tools(data_dir),
+            *opening_tools(data_dir, self.gate),
             *memory_tools(self.memory, lambda: broadcast("memory.changed", {})),
+            *vision_tools(self.camera, self.screen, self._show_picture),
         )
         self.state = {"state": "idle", "detail": ""}
         self._brain: Brain | None = None
@@ -72,6 +78,11 @@ class Assistant:
     def _set_state(self, state: str, detail: str = "") -> None:
         self.state = {"state": state, "detail": detail}
         self.broadcast("state.changed", self.state)
+
+    def _show_picture(self, source: str, jpeg: str) -> None:
+        """Let the user see what ARAI saw, until the next message."""
+        chat = self._active["conversation_id"] if self._active else None
+        self.broadcast("picture.taken", {"conversation_id": chat, "source": source, "jpeg": jpeg})
 
     def _tool_running(self, title: str) -> None:
         self._tools_ran = True
@@ -93,6 +104,7 @@ class Assistant:
             "work_dir": self.data_dir / "workspace",
             "model": settings.claude_model,
             "user_name": settings.user_name,
+            "spoken_model": settings.spoken_model,
         }
         if name == "claude_plan":
             return ClaudeBrain(**common)
@@ -316,7 +328,7 @@ class Assistant:
             raise ValueError("Choose a folder, not a whole drive.")
         if is_private(folder, self.data_dir):
             raise ValueError("That place can hold passwords or keys, so ARAI never opens it.")
-        self.gate.add_grant(folder_keys("read", folder)[0], f"Read files in {folder}")
+        self.gate.add_grant(folder_keys("read", folder)[0], FOLDER_LABEL.format(folder))
 
     def overview(self) -> dict:
         return {
