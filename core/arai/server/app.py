@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from ..appearance.look import THEMES
 from ..assistant import Assistant
 from ..brain import account
 from ..brain.base import BrainError
@@ -116,6 +117,14 @@ class Server:
             "create.select": lambda id: a.space.select(id),
             "create.undo": lambda: a.space.undo(),
             "create.redo": lambda: a.space.redo(),
+            "appearance.themes": lambda: THEMES,
+            "appearance.change": lambda changes: a.look.change(changes),
+            "appearance.reset": a.look.reset,
+            "appearance.save": lambda name: a.look.save(name),
+            "appearance.use": lambda name: a.look.use(name),
+            "appearance.forget": lambda name: a.look.forget(name),
+            "appearance.choose_picture": lambda path: a.look.choose_picture(path),
+            "appearance.picture": a.look.picture,
             "voice.status": voice.status,
             "voice.install": voice.install,
             "voice.cancel_install": voice.cancel_install,

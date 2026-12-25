@@ -23,9 +23,18 @@ function floor(): THREE.LineSegments {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: "#174463" }));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial());
   lines.position.y = -0.05; // Just under what stands on it, so the two don't flicker.
   return lines;
+}
+
+export interface SpaceColors {
+  night: string;
+  floor: string;
+  /** An edge that stands out from the background. */
+  marked: string;
+  /** Whether what is behind the canvas should show. */
+  clear: boolean;
 }
 
 function geometryFor(shape: Shape): THREE.BufferGeometry {
@@ -85,7 +94,7 @@ class Item {
     };
   }
 
-  look(marked: boolean): void {
+  look(marked: boolean, markedColor: string): void {
     const { color, style } = this.data;
     const { material } = this.mesh;
     const clear = style !== "solid";
@@ -97,7 +106,7 @@ class Item {
     material.transparent = clear;
     material.depthWrite = !clear;
     material.side = clear ? THREE.DoubleSide : THREE.FrontSide;
-    this.edges.material.color.set(marked ? "#ffffff" : color);
+    this.edges.material.color.set(marked ? markedColor : color);
     this.edges.material.opacity = style === "solid" && !marked ? 0.25 : 0.9;
   }
 
@@ -121,6 +130,7 @@ export class SpaceView implements Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private ground = floor();
+  private marked = "#ffffff";
   private camera = new THREE.PerspectiveCamera(42, 1, 0.5, 20_000);
   private orbit: OrbitControls;
   private gizmo: TransformControls;
@@ -135,13 +145,11 @@ export class SpaceView implements Stage {
   private stopListening: () => void;
 
   constructor(private canvas: HTMLCanvasElement, private events: ViewEvents) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     const sun = new THREE.DirectionalLight("#ffffff", 2.2);
     sun.position.set(1, 2, 1.5);
     this.scene.add(new THREE.HemisphereLight("#bfe6ff", "#0a1424", 1.4), sun);
-    this.scene.background = new THREE.Color("#050a14");
-    this.scene.fog = new THREE.Fog("#050a14", 200, 900);
     this.scene.add(this.ground);
     this.camera.position.copy(HOME);
 
@@ -240,6 +248,14 @@ export class SpaceView implements Stage {
     }
   }
 
+  setColors({ night, floor, marked, clear }: SpaceColors): void {
+    this.scene.background = clear ? null : new THREE.Color(night);
+    this.scene.fog = new THREE.Fog(night, 200, 900);
+    (this.ground.material as THREE.LineBasicMaterial).color.set(floor);
+    this.marked = marked;
+    this.refresh();
+  }
+
   setMouseTool(tool: MouseTool): void {
     this.gizmo.setMode(tool);
     this.draw();
@@ -288,7 +304,7 @@ export class SpaceView implements Stage {
   }
 
   private refresh(): void {
-    for (const [id, item] of this.items) item.look(id === this.selected || id === this.hovered);
+    for (const [id, item] of this.items) item.look(id === this.selected || id === this.hovered, this.marked);
     const mesh = this.selected !== null ? this.items.get(this.selected)?.mesh : undefined;
     if (!mesh) this.gizmo.detach();
     else if (this.gizmo.object !== mesh) this.gizmo.attach(mesh);

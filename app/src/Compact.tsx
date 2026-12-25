@@ -1,3 +1,4 @@
+import { Backdrop } from "./Backdrop";
 import { Approvals, Composer, Messages, Notice } from "./Chat";
 import { Orb, stateLabel } from "./Orb";
 import { hideCompact, showDashboard } from "./shell";
@@ -7,6 +8,7 @@ export function Compact() {
   const { state, detail, openConversation, voice, camera } = useAssistant();
   return (
     <main className="compact">
+      <Backdrop />
       <header data-tauri-drag-region>
         <Orb state={state} detail={detail} size={44} />
         <strong data-tauri-drag-region>{stateLabel(state, detail)}</strong>

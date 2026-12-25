@@ -1,6 +1,8 @@
 /** ARAI's central visual: an array of segments that moves differently in each state. */
 import { useEffect, useRef } from "react";
-import type { AssistantState } from "./types";
+import { wantsMotion } from "./Backdrop";
+import { useLook } from "./look";
+import type { Appearance, AssistantState } from "./types";
 
 const TAU = Math.PI * 2;
 const SEGMENTS = 72;
@@ -38,12 +40,55 @@ export function reach(state: AssistantState, at: number, t: number): number {
   }
 }
 
-function draw(canvas: HTMLCanvasElement, state: AssistantState, t: number): void {
+type Visual = Appearance["visual"];
+type Pair = readonly [outer: string, inner: string];
+
+/** The moving ring, in the shape the user chose. All of them are driven by `reach`. */
+function drawRing(context: CanvasRenderingContext2D, visual: Visual, state: AssistantState, t: number, half: number, [outer, inner]: Pair): void {
+  context.lineCap = context.lineJoin = "round";
+  if (visual === "wave") {
+    for (const [color, delay, width] of [[inner, 0.35, 0.016], [outer, 0, 0.026]] as const) {
+      context.strokeStyle = color;
+      context.lineWidth = half * width;
+      context.beginPath();
+      for (let i = 0; i < SEGMENTS * 2; i++) {
+        const at = i / (SEGMENTS * 2);
+        const angle = at * TAU - TAU / 4;
+        const far = half * (0.62 + 0.3 * reach(state, at, t - delay));
+        context.lineTo(Math.cos(angle) * far, Math.sin(angle) * far);
+      }
+      context.closePath();
+      context.stroke();
+    }
+    return;
+  }
+  const count = visual === "dots" ? 40 : SEGMENTS;
+  context.strokeStyle = context.fillStyle = outer;
+  context.lineWidth = half * 0.022;
+  for (let i = 0; i < count; i++) {
+    const at = i / count;
+    const length = reach(state, at, t);
+    context.save();
+    context.rotate(at * TAU - TAU / 4);
+    context.globalAlpha = 0.35 + 0.65 * Math.min(1, length);
+    context.beginPath();
+    if (visual === "dots") {
+      context.arc(half * (0.64 + 0.26 * length), 0, half * (0.012 + 0.03 * length), 0, TAU);
+      context.fill();
+    } else {
+      context.moveTo(half * 0.62, 0);
+      context.lineTo(half * (0.64 + 0.3 * length), 0);
+      context.stroke();
+    }
+    context.restore();
+  }
+}
+
+function draw(canvas: HTMLCanvasElement, visual: Visual, state: AssistantState, t: number, [outer, inner]: Pair): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const size = canvas.width;
   const half = size / 2;
-  const [outer, inner] = state === "error" ? ["#ff7a7a", "#8f3b4a"] : ["#22d8f5", "#2f7dff"];
   context.clearRect(0, 0, size, size);
   context.save();
   context.translate(half, half);
@@ -58,21 +103,7 @@ function draw(canvas: HTMLCanvasElement, state: AssistantState, t: number): void
   context.arc(0, 0, half * (0.46 + 0.04 * pulse), 0, TAU);
   context.fill();
 
-  context.lineCap = "round";
-  for (let i = 0; i < SEGMENTS; i++) {
-    const at = i / SEGMENTS;
-    const length = reach(state, at, t);
-    context.save();
-    context.rotate(at * TAU - TAU / 4);
-    context.strokeStyle = outer;
-    context.globalAlpha = 0.35 + 0.65 * Math.min(1, length);
-    context.lineWidth = size * 0.011;
-    context.beginPath();
-    context.moveTo(half * 0.62, 0);
-    context.lineTo(half * (0.64 + 0.3 * length), 0);
-    context.stroke();
-    context.restore();
-  }
+  drawRing(context, visual, state, t, half, [outer, inner]);
 
   context.strokeStyle = inner;
   context.lineWidth = size * 0.014;
@@ -85,33 +116,40 @@ function draw(canvas: HTMLCanvasElement, state: AssistantState, t: number): void
   context.restore();
 }
 
-export function Orb({ state, detail = "", size }: { state: AssistantState; detail?: string; size: number }) {
+export function Orb(props: {
+  state: AssistantState;
+  detail?: string;
+  size: number;
+  /** Instead of the shape the user chose. */
+  visual?: Visual;
+  /** For a sample that says nothing about what ARAI is doing. */
+  decorative?: boolean;
+}) {
+  const { state, detail = "", size, decorative = false } = props;
+  const { look, palette } = useLook();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const visual = props.visual ?? look.visual;
+  const motion = wantsMotion(look.motion);
+  const outer = palette.vars[state === "error" ? "--red" : "--accent"]!;
+  const inner = palette.vars[state === "error" ? "--red" : "--second"]!;
 
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
-    element.width = element.height = Math.round(size * window.devicePixelRatio);
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      draw(element, state, 0.4);
+    element.width = element.height = Math.round(size * look.text_size * window.devicePixelRatio);
+    if (!motion) {
+      draw(element, visual, state, 0.4, [outer, inner]);
       return;
     }
     let frame = 0;
     const step = (now: number) => {
-      draw(element, state, now / 1000);
+      draw(element, visual, state, now / 1000, [outer, inner]);
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [state, size]);
+  }, [state, size, visual, motion, outer, inner, look.text_size]);
 
-  return (
-    <canvas
-      ref={canvas}
-      className="orb"
-      style={{ width: size, height: size }}
-      role="img"
-      aria-label={`ARAI: ${stateLabel(state, detail)}`}
-    />
-  );
+  const label = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": `ARAI: ${stateLabel(state, detail)}` };
+  return <canvas ref={canvas} className="orb" style={{ width: `min(${size}px, 45cqh)` }} {...label} />;
 }

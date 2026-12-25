@@ -15,6 +15,8 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from ..colors import COLORS, color_code
+
 log = logging.getLogger(__name__)
 
 MAX_OBJECTS = 200
@@ -26,12 +28,6 @@ Shape = Literal["box", "sphere", "cylinder", "cone", "pyramid", "ring"]
 Style = Literal["hologram", "solid", "wireframe"]
 SHAPES: tuple[str, ...] = get_args(Shape)
 STYLES: tuple[str, ...] = get_args(Style)
-COLORS = {
-    "cyan": "#22d8f5", "blue": "#2f7dff", "red": "#ff4d4d", "green": "#3ddc84",
-    "yellow": "#ffd84d", "orange": "#ff9440", "purple": "#a06bff", "pink": "#ff7ac8",
-    "white": "#f2f7ff", "gray": "#8a97a8", "grey": "#8a97a8", "black": "#20262e",
-    "brown": "#96633c", "gold": "#e6b63c", "silver": "#c3ccd6",
-}  # fmt: skip
 
 Length = Annotated[float, Field(ge=0.1, le=1000, allow_inf_nan=False)]
 Place = Annotated[float, Field(ge=-2000, le=2000, allow_inf_nan=False)]
@@ -40,14 +36,6 @@ Angle = Annotated[float, Field(ge=-36000, le=36000, allow_inf_nan=False)]
 
 def usual_size(shape: str, across: float = 20) -> tuple[float, float, float]:
     return (across, across / 5 if shape == "ring" else across, across)
-
-
-def color_code(value: str) -> str:
-    text = value.strip().lower()
-    code = COLORS.get(text, text)
-    if len(code) == 7 and code[0] == "#" and all(c in "0123456789abcdef" for c in code[1:]):
-        return code
-    raise ValueError(f"'{value}' isn't a colour I know. Use a code like #22d8f5.")
 
 
 class SpaceObject(BaseModel):

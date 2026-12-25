@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .appearance.look import Appearance
+
 BrainName = Literal["claude_plan", "claude_api", "local"]
 VOICE_NAMES = {
     "st_m2": "Atlas", "st_m3": "Marcus", "st_m5": "Elio", "st_m4": "Theo", "st_m1": "Dante",
@@ -58,6 +60,8 @@ class Settings(BaseModel):
     microphone_id: str = Field("", max_length=200)
     camera_enabled: bool = False
     camera_id: str = Field("", max_length=200)
+    appearance: Appearance = Field(default_factory=Appearance)
+    saved_looks: dict[str, Appearance] = Field(default_factory=dict)
 
     @field_validator("ollama_url")
     @classmethod

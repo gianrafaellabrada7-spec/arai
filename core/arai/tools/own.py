@@ -95,6 +95,7 @@ PLACES = {
     "create": "Open the Create page",
     "memory": "Open the Memory page",
     "activity": "Open the Activity page",
+    "appearance": "Open the Appearance page",
     "settings": "Open the Settings page",
     "show_small_window": "Show the small window",
     "hide_small_window": "Hide the small window",

@@ -1,6 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { ActivityPage } from "./ActivityPage";
+import { AppearancePage } from "./AppearancePage";
+import { Backdrop } from "./Backdrop";
 import { Approvals, Composer, Messages, Notice } from "./Chat";
+import { useLook } from "./look";
 import { MemoryPage } from "./MemoryPage";
 import { Orb, stateLabel } from "./Orb";
 import { SettingsPage } from "./SettingsPage";
@@ -13,7 +16,7 @@ import { CameraStatus } from "./VisionControls";
 // Loaded when first opened, because 3D is the largest part of the app.
 const CreatePage = lazy(() => import("./create/CreatePage"));
 
-const PAGES = ["Chat", "Create", "Memory", "Activity", "Settings"] as const;
+const PAGES = ["Chat", "Create", "Memory", "Activity", "Appearance", "Settings"] as const;
 type Page = (typeof PAGES)[number];
 
 const BRAINS: Record<BrainName, string> = {
@@ -56,11 +59,12 @@ function ConversationRow({ conversation, onOpen }: { conversation: Conversation;
 
 function ChatPage() {
   const { state, detail, messages } = useAssistant();
+  const { look } = useLook();
   const empty = messages.length === 0;
   return (
     <div className={`chat ${empty ? "empty" : ""}`}>
       <div className="presence">
-        <Orb state={state} detail={detail} size={empty ? 260 : 104} />
+        <Orb state={state} detail={detail} size={(empty ? 260 : 104) * look.visual_size} />
         <p aria-live="polite">{stateLabel(state, detail)}</p>
       </div>
       <Messages />
@@ -99,6 +103,7 @@ export function Dashboard() {
   };
   return (
     <div className="dashboard">
+      <Backdrop />
       <aside>
         <h1>ARAI</h1>
         <nav>
@@ -145,6 +150,7 @@ export function Dashboard() {
         )}
         {page === "Memory" && <MemoryPage />}
         {page === "Activity" && <ActivityPage />}
+        {page === "Appearance" && <AppearancePage />}
         {page === "Settings" && overview && <SettingsPage overview={overview} />}
       </main>
     </div>

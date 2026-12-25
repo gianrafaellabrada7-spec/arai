@@ -10,6 +10,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import __version__
+from .appearance.look import Look
+from .appearance.tools import appearance_tools
 from .brain import account
 from .brain.base import Brain, BrainError, Turn
 from .brain.claude import ClaudeBrain
@@ -52,6 +54,7 @@ class Assistant:
         self.voice = Voice(self, tell_windows, ModelStore(data_dir / "voice"))
         self.broadcast = broadcast
         self.settings = SettingsStore(data_dir / "settings.json")
+        self.look = Look(data_dir / "appearance", self.settings, broadcast)
         self.camera = Camera(lambda: self.settings.current.camera_enabled, broadcast)
         self.screen = Screen(broadcast)
         self.db = open_database(data_dir / "arai.db")
@@ -77,7 +80,7 @@ class Assistant:
             own_words=lambda: "" if self._read_outside else self._words,
             go=self._go,
         )
-        own = own_tools(app)
+        own = [*own_tools(app), *appearance_tools(self.look)]
         self._own_tools = {tool.name for tool in own}
         self.tools.add(*own)
         self.state = {"state": "idle", "detail": ""}

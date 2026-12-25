@@ -17,6 +17,7 @@ in a full dashboard and a small floating window, and asks before it changes anyt
 | Opening files, in folders you add or with your approval | Built |
 | Changing its own settings and moving around its own app when you ask | Built |
 | Create: a 3D space where ARAI makes objects you shape with your hands or the mouse | Built, see its limits below |
+| Appearance: themes, your own colors, animated backgrounds or your own picture, the central visual, layout, text, and saved looks | Built |
 | Opening other apps and controlling the PC | Planned, Phase 4 |
 | Obsidian, tasks and project awareness | Planned, Phase 5 |
 
@@ -116,6 +117,23 @@ The mouse works too: click an object and drag its handles, or type exact sizes. 
 as you go. Limits for now: there are six basic shapes, hands can't turn an object (ask ARAI or use the
 mouse), and good light helps a lot. Hands are found on this PC, and the camera picture isn't sent
 anywhere for this.
+
+## Make it look like yours
+
+Open **Appearance** in the sidebar. Everything shows at once in both windows.
+
+- **Colors:** pick one of nine themes, or your own accent, second accent and background.
+- **Background:** plain, glow, grid, stars, or your own picture, with dimming and blur. It shows behind
+  the 3D space too. ARAI keeps a smaller copy of the picture on this PC, so you can move the original.
+- **Central visual:** array, dots or wave, in any size from 60% to 140%.
+- **Layout and text:** corners, sidebar side, chat width, font, text size, and animations on or off.
+- **Saved looks:** give a look a name, and go back to it later.
+
+You can also just ask: "make the background dark purple", "use bigger text", "save this look as Night",
+"go back to the original look". ARAI can't choose a picture for you.
+
+Words, warnings and the microphone and camera lights always stay readable. If a color or picture would
+hide them, ARAI shifts the shade or makes the panel behind them more solid.
 
 ## When something goes wrong
 
