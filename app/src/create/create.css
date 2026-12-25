@@ -1,0 +1,33 @@
+.create { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.space { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.space > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.cursors { position: absolute; inset: 0; pointer-events: none; }
+.cursors i {
+  position: absolute; width: 34px; height: 34px; margin: -17px; border-radius: 50%;
+  border: 2px solid var(--cyan); transition: scale 90ms;
+}
+.cursors i.pinching { scale: 0.5; background: var(--cyan); }
+.readout {
+  position: absolute; top: 72px; left: 50%; translate: -50%; pointer-events: none;
+  font: 600 20px var(--display); font-variant-numeric: tabular-nums; white-space: pre;
+}
+.empty-space { position: absolute; top: 30%; left: 50%; translate: -50%; width: min(340px, 80%); text-align: center; color: var(--quiet); pointer-events: none; }
+.empty-space.problem { color: var(--amber); }
+.tools { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; pointer-events: none; }
+.tools .group { display: flex; gap: 2px; padding: 3px; background: #0a1424e6; border: 1px solid var(--line); border-radius: 8px; pointer-events: auto; }
+.tools button { padding: 4px 9px; font-size: 13px; border-color: transparent; }
+.tools button[aria-pressed="true"] { background: var(--hull-raised); color: var(--cyan); }
+.inspector, .hands { position: absolute; background: #0a1424e6; border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; font-size: 13px; }
+.inspector { right: 12px; bottom: 12px; width: 232px; }
+.inspector input, .inspector select { width: 100%; padding: 5px 8px; }
+.inspector input[type="color"] { height: 32px; padding: 2px; }
+.sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.hands { left: 12px; bottom: 12px; max-width: 224px; }
+.hands.off { background: none; border: 0; padding: 0; }
+.hands ul { color: var(--quiet); display: grid; gap: 4px; }
+.picture { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; scale: -1 1; }
+.picture[hidden] { display: none; }
+.picture :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.talk-bar { flex: none; display: grid; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+.talk-bar .message { max-height: 84px; overflow-y: auto; }
+.talk-bar > p { color: var(--quiet); }

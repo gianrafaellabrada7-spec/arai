@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ActivityPage } from "./ActivityPage";
 import { Approvals, Composer, Messages, Notice } from "./Chat";
 import { MemoryPage } from "./MemoryPage";
@@ -9,7 +9,10 @@ import type { BrainName, Conversation } from "./types";
 import { useAssistant } from "./useAssistant";
 import { MicrophoneStatus } from "./VoiceControls";
 
-const PAGES = ["Chat", "Memory", "Activity", "Settings"] as const;
+// Loaded when first opened, because 3D is the largest part of the app.
+const CreatePage = lazy(() => import("./create/CreatePage"));
+
+const PAGES = ["Chat", "Create", "Memory", "Activity", "Settings"] as const;
 type Page = (typeof PAGES)[number];
 
 const BRAINS: Record<BrainName, string> = {
@@ -67,8 +70,10 @@ function ChatPage() {
 }
 
 export function Dashboard() {
-  const { conversations, openConversation, overview, approvals } = useAssistant();
+  const { core, conversations, openConversation, overview, approvals } = useAssistant();
   const [page, setPage] = useState<Page>("Chat");
+  // What ARAI makes should be seen being made.
+  useEffect(() => core.on("create.changed", ({ by }) => by === "arai" && setPage("Create")), [core]);
   const openChat = (id: string | null) => {
     setPage("Chat");
     void openConversation(id);
@@ -112,6 +117,11 @@ export function Dashboard() {
         <Notice />
         {page !== "Chat" && approvals.length > 0 && <Approvals />}
         {page === "Chat" && <ChatPage />}
+        {page === "Create" && (
+          <Suspense fallback={<p className="lead">Opening the space...</p>}>
+            <CreatePage />
+          </Suspense>
+        )}
         {page === "Memory" && <MemoryPage />}
         {page === "Activity" && <ActivityPage />}
         {page === "Settings" && overview && <SettingsPage overview={overview} />}

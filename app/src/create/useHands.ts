@@ -1,0 +1,70 @@
+/** Connects the camera to the space for as long as the user wants it. */
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { borrowCamera } from "../camera";
+import type { Pointer } from "./gestures";
+
+export type HandStatus = "off" | "starting" | "on";
+
+export function useHands(
+  video: RefObject<HTMLVideoElement | null>,
+  drawing: RefObject<HTMLCanvasElement | null>,
+  onPointers: (pointers: Pointer[]) => void,
+) {
+  const [status, setStatus] = useState<HandStatus>("off");
+  const [problem, setProblem] = useState("");
+  /** Goes up on every start and stop, so a slow start can tell it is no longer wanted. */
+  const session = useRef(0);
+  const cleanUp = useRef<(() => void)[]>([]);
+  const receive = useRef(onPointers);
+  receive.current = onPointers;
+
+  const stop = useCallback((why = "") => {
+    session.current++;
+    cleanUp.current.splice(0).forEach((run) => run());
+    receive.current([]);
+    setStatus("off");
+    setProblem(why);
+  }, []);
+
+  const start = useCallback(async () => {
+    stop();
+    const mine = session.current;
+    const wanted = () => mine === session.current;
+    setStatus("starting");
+    try {
+      const { stream, release } = await borrowCamera("Following your hands", (why) => wanted() && stop(why));
+      if (!wanted()) return release();
+      cleanUp.current.push(release);
+      const { watchHands, drawHands } = await import("./hands");
+      if (!wanted() || !video.current) return;
+      const unwatch = await watchHands(
+        video.current,
+        stream,
+        ({ pointers, hands }) => {
+          if (!wanted()) return;
+          if (drawing.current) drawHands(drawing.current, hands);
+          receive.current(pointers);
+        },
+        wanted,
+      );
+      if (!wanted()) return unwatch();
+      // Stop reading the picture before the camera is given back.
+      cleanUp.current.unshift(unwatch);
+      setStatus("on");
+    } catch (error) {
+      if (wanted()) stop(`Hand control didn't start: ${(error as Error).message}`);
+    }
+  }, [stop, video, drawing]);
+
+  // Leaving the page or hiding the window gives the camera back.
+  useEffect(() => {
+    const hidden = () => document.hidden && stop();
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      stop();
+    };
+  }, [stop]);
+
+  return { status, problem, start, stop };
+}
