@@ -85,7 +85,7 @@ class ClaudeBrain:
         decision = await self.tools.gate.check(action)
         if decision.allowed:
             self._web_entries[tool_use_id or ""] = decision.entry_id
-            self.tools.on_running(action.title)
+            self.tools.on_running(action)
         return self._hook_answer(decision.allowed, decision.reason)
 
     @staticmethod

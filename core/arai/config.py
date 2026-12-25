@@ -9,11 +9,14 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 BrainName = Literal["claude_plan", "claude_api", "local"]
-VOICES = (
-    "st_m2", "st_m3", "st_m5", "st_m4", "st_m1", "st_f1", "st_f5", "st_f3", "st_f4", "st_f2",
-    "bm_george", "bm_fable", "bm_lewis", "bm_daniel", "bf_emma", "bf_isabella",
-    "am_michael", "am_fenrir", "af_heart", "af_bella",
-)  # fmt: skip
+VOICE_NAMES = {
+    "st_m2": "Atlas", "st_m3": "Marcus", "st_m5": "Elio", "st_m4": "Theo", "st_m1": "Dante",
+    "st_f1": "Vera", "st_f5": "Lena", "st_f3": "Nora", "st_f4": "Iris", "st_f2": "Mia",
+    "bm_george": "George", "bm_fable": "Fable", "bm_lewis": "Lewis", "bm_daniel": "Daniel",
+    "bf_emma": "Emma", "bf_isabella": "Isabella", "am_michael": "Michael",
+    "am_fenrir": "Fenrir", "af_heart": "Heart", "af_bella": "Bella",
+}  # fmt: skip
+VOICES = tuple(VOICE_NAMES)
 VOICE_SETTINGS = {
     "voice_enabled", "wake_word", "keep_talking", "voice_interrupt", "voice_language", "voice_name",
     "voice_speed", "microphone_id",
@@ -21,6 +24,10 @@ VOICE_SETTINGS = {
 
 
 CAMERA_SETTINGS = {"camera_enabled", "camera_id"}
+# A brain holds these from the moment it starts.
+BRAIN_SETTINGS = {
+    "brain", "claude_model", "spoken_model", "local_model", "ollama_url", "user_name",
+}  # fmt: skip
 
 
 def default_data_dir() -> Path:

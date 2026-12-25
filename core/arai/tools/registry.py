@@ -40,7 +40,7 @@ class ToolResult:
 
 
 class ToolRegistry:
-    def __init__(self, gate: PermissionGate, on_running: Callable[[str], None]):
+    def __init__(self, gate: PermissionGate, on_running: Callable[[Action], None]):
         self.gate = gate
         self.on_running = on_running
         self.tools: dict[str, Tool] = {}
@@ -72,7 +72,7 @@ class ToolRegistry:
         if not decision.allowed:
             return ToolResult(decision.reason, False)
         log = self.gate.log
-        self.on_running(prepared.action.title)
+        self.on_running(prepared.action)
         try:
             result = await prepared.run()
         except (ValueError, OSError) as error:

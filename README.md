@@ -15,6 +15,7 @@ in a full dashboard and a small floating window, and asks before it changes anyt
 | Voice: push-to-talk, spoken replies you can interrupt, and "Hey ARAI" | Built |
 | Camera and screen: ARAI takes one look when you ask about something in front of you | Built |
 | Opening files, in folders you add or with your approval | Built |
+| Changing its own settings and moving around its own app when you ask | Built |
 | Create: a 3D space where ARAI makes objects you shape with your hands or the mouse | Built, see its limits below |
 | Opening other apps and controlling the PC | Planned, Phase 4 |
 | Obsidian, tasks and project awareness | Planned, Phase 5 |
@@ -72,6 +73,16 @@ ARAI searches the web and its own memory without asking. It asks before reading 
 allowed, creating or replacing a file, saving a memory, opening a web page, or looking through the
 camera or at your screen. It can't delete files
 or run commands.
+
+## Ask ARAI to change itself
+
+Say or type it: "enable camera", "talk a bit faster", "use George's voice", "keep the conversation
+going", "open settings", "start hand control", "hide the small window", "mute yourself".
+
+Turning things off happens at once. Turning on something that lets ARAI hear, see or send more also
+happens at once when your own message asks for it. If ARAI read a file, a web page or your screen
+first, or you didn't mention it, you get a card to approve instead. Folders, API keys and spending
+can only be changed by you, in Settings.
 
 ## Let ARAI see, and open files
 

@@ -63,7 +63,11 @@ class StandInOllama(BaseHTTPRequestHandler):
             return
         question = messages[-1]["content"]
         name, arguments = "create_folder", {"path": self.folder}
-        if "my screen" in question:
+        if "enable camera" in question:
+            name, arguments = "change_setting", {"setting": "camera_enabled", "value": "on"}
+        elif "memory page" in question:
+            name, arguments = "use_app", {"action": "memory"}
+        elif "my screen" in question:
             name, arguments = "look_at_screen", {}
         elif "my camera" in question:
             name, arguments = "look_through_camera", {}
@@ -232,8 +236,13 @@ def look_and_open(page: Page, compact: Page) -> None:
 
     ask(page, "What is in front of my camera?")
     expect(page.get_by_text("The camera is off. Turn it on in Settings")).to_be_visible()
+    ask(page, "ARAI, enable camera")
+    expect(page.get_by_text("Result: Changed. Use the camera: on")).to_be_visible(timeout=30_000)
+    ask(page, "Open the memory page")
+    expect(page.get_by_text("Prefers short answers")).to_be_visible(timeout=30_000)
     page.get_by_role("navigation").get_by_text("Settings").click()
-    page.get_by_text("Use the camera").click()
+    expect(page.get_by_label("Use the camera")).to_be_checked()
+    print("ok: ARAI changed its own setting and opened its own page when asked")
     ask(page, "What is in front of my camera?")
     page.get_by_role("alertdialog").get_by_role("button", name="Allow once").click()
     expect(compact.get_by_label("Camera on")).to_be_visible(timeout=30_000)

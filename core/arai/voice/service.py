@@ -350,7 +350,12 @@ class Voice:
                 gc.collect()
             else:
                 if self.conversing and not self.settings.keep_talking:
-                    self.quiet()
+                    if self.phase in ("answering", "speaking"):
+                        self.conversing = False  # ARAI may finish its sentence.
+                    else:
+                        self.quiet()
+                elif self.settings.keep_talking and self.phase in ("answering", "speaking"):
+                    self.conversing = True  # The user just asked for this aloud.
                 if self._engines is not None:
                     voice = self.settings.voice_name
                     await asyncio.to_thread(self._engines.speaker.prepare, voice)
@@ -372,6 +377,12 @@ class Voice:
             self.shut_off()
             return
         self.muted = False
+        self._changed()
+
+    def mute_after_reply(self) -> None:
+        """Close the microphone now, but let ARAI finish what it is saying."""
+        self.muted = True
+        self.conversing = False
         self._changed()
 
     def quiet(self) -> None:

@@ -14,18 +14,19 @@ from .brain import account
 from .brain.base import Brain, BrainError, Turn
 from .brain.claude import ClaudeBrain
 from .brain.local import LocalBrain
-from .config import CAMERA_SETTINGS, VOICE_SETTINGS, SettingsStore
+from .config import BRAIN_SETTINGS, CAMERA_SETTINGS, VOICE_SETTINGS, SettingsStore
 from .create.space import Space
 from .create.tools import create_tools
 from .database import open_database
 from .history import History
 from .memory.store import MemoryStore
 from .permissions.activity import ActivityLog
-from .permissions.gate import PermissionGate
+from .permissions.gate import Action, PermissionGate
 from .permissions.paths import folder_keys, is_private, resolve
 from .tools.files import FOLDER_LABEL, file_tools
 from .tools.memory import memory_tools
 from .tools.opening import opening_tools
+from .tools.own import App, own_tools
 from .tools.registry import ToolRegistry
 from .tools.vision import vision_tools
 from .usage import ApiUsage
@@ -69,6 +70,16 @@ class Assistant:
             *vision_tools(self.camera, self.screen, self._show_picture),
             *create_tools(self.space),
         )
+        app = App(
+            settings=lambda: self.settings.current,
+            change=self.update_settings,
+            change_after_reply=self._change_after_reply,
+            own_words=lambda: "" if self._read_outside else self._words,
+            go=self._go,
+        )
+        own = own_tools(app)
+        self._own_tools = {tool.name for tool in own}
+        self.tools.add(*own)
         self.state = {"state": "idle", "detail": ""}
         self._brain: Brain | None = None
         self._running_brain: Brain | None = None
@@ -76,6 +87,11 @@ class Assistant:
         self._active: dict | None = None
         self._tools_ran = False
         self._stopping = False
+        # What the user said in this turn, and whether ARAI has read anything else since.
+        self._words = ""
+        self._read_outside = False
+        self._later: dict = {}
+        self._changing: asyncio.Task | None = None
 
     # State shown by the central visual
 
@@ -88,9 +104,35 @@ class Assistant:
         chat = self._active["conversation_id"] if self._active else None
         self.broadcast("picture.taken", {"conversation_id": chat, "source": source, "jpeg": jpeg})
 
-    def _tool_running(self, title: str) -> None:
+    def _tool_running(self, action: Action) -> None:
         self._tools_ran = True
-        self._set_state("executing", title)
+        if action.tool not in self._own_tools:
+            self._read_outside = True
+        self._set_state("executing", action.title)
+
+    # What ARAI may do to its own app
+
+    def _change_after_reply(self, changes: dict) -> None:
+        self._later.update(changes)
+
+    def _reply_ended(self, _turn: asyncio.Task) -> None:
+        changes, self._later = self._later, {}
+        if changes:
+            self._changing = asyncio.create_task(self._change_now(changes))
+
+    async def _change_now(self, changes: dict) -> None:
+        try:
+            await self.update_settings(changes)
+        except ValueError as error:
+            self.broadcast("notice", {"text": f"A setting didn't change: {error}"})
+
+    def _go(self, action: str) -> None:
+        if action == "mute_microphone":
+            self.voice.mute_after_reply()
+        elif action == "end_conversation":
+            self.voice.conversing = False
+        else:
+            self.broadcast("app.go", {"action": action})
 
     # Brains
 
@@ -184,7 +226,10 @@ class Assistant:
             heard_also=heard_also,
         )
         self._stopping = False
+        self._words = f"{text}\n{heard_also}"
+        self._read_outside = False
         self._turn = asyncio.create_task(self._run(turn))
+        self._turn.add_done_callback(self._reply_ended)
         return {"conversation_id": conversation_id, "reply_id": turn.reply_id}
 
     async def _run(self, turn: Turn) -> None:
@@ -304,7 +349,7 @@ class Assistant:
             await brain.close()
 
     async def update_settings(self, changes: dict) -> dict:
-        if set(changes) - VOICE_SETTINGS - CAMERA_SETTINGS:
+        if set(changes) & BRAIN_SETTINGS:
             await self.drop_brain()
         if changes.get("voice_enabled") and not self.voice.models.ready():
             raise ValueError("Download the voice files first.")

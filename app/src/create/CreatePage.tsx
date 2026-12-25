@@ -131,7 +131,13 @@ function Inspector({ object, change, remove }: {
   );
 }
 
-export default function CreatePage() {
+interface CreatePageProps {
+  /** "Start" or "stop following my hands", said instead of pressed. */
+  handsRequest: "start" | "stop" | null;
+  onHandsAnswered: () => void;
+}
+
+export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePageProps) {
   const { core, attempt, connected, messages, state, detail } = useAssistant();
   const [space, setSpace] = useState<SpaceState | null>(null);
   const [tool, setTool] = useState<MouseTool>("translate");
@@ -226,6 +232,13 @@ export default function CreatePage() {
     }
   }, []);
   const { status, problem, start, stop } = useHands(video, drawing, follow);
+
+  useEffect(() => {
+    if (!handsRequest) return;
+    if (handsRequest === "start") void start();
+    else stop();
+    onHandsAnswered(); // Each request counts once, so coming back here never opens the camera.
+  }, [handsRequest, onHandsAnswered, start, stop]);
 
   useEffect(() => view.current?.setMouseTool(tool), [tool]);
   useEffect(() => view.current?.showHandles(status !== "on"), [status]);

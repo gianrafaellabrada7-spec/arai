@@ -377,3 +377,15 @@ def test_orders_to_stop(text, is_stop):
 )
 def test_name_is_removed_from_the_question(heard, rest):
     assert WAKE_WORDS.sub("", heard, count=1) == rest
+
+
+async def test_asking_aloud_to_keep_talking_starts_with_this_reply(assistant, talk):
+    talk.engines.transcriber.texts = ["let's keep talking"]
+    talk.press()
+    talk.release()
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+    await until(lambda: talk.phase == "speaking")
+    await assistant.update_settings({"keep_talking": True})
+    assert talk.conversing
+    talk.mute_after_reply()
+    assert talk.phase == "speaking" and not talk.conversing and not talk.mic_wanted

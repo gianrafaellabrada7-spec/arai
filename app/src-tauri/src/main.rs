@@ -39,6 +39,15 @@ fn hide_compact(app: AppHandle) {
     }
 }
 
+/// The same as closing the dashboard: it stays in the tray, and lets go of the camera.
+#[tauri::command]
+fn hide_dashboard(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("dashboard") {
+        let _ = window.hide();
+        let _ = window.emit_to("dashboard", "dashboard-hidden", ());
+    }
+}
+
 /// Leave ARAI's own windows out of a picture of the screen, so it shows what is behind them.
 #[tauri::command]
 fn leave_out_of_pictures(app: AppHandle, on: bool) {
@@ -141,6 +150,7 @@ fn main() {
             core_connection,
             show_window,
             hide_compact,
+            hide_dashboard,
             need_attention,
             leave_out_of_pictures
         ])

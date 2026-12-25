@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { ActivityPage } from "./ActivityPage";
 import { Approvals, Composer, Messages, Notice } from "./Chat";
 import { MemoryPage } from "./MemoryPage";
 import { Orb, stateLabel } from "./Orb";
 import { SettingsPage } from "./SettingsPage";
-import { showCompact } from "./shell";
+import { hideCompact, hideDashboard, showCompact, showDashboard } from "./shell";
 import type { BrainName, Conversation } from "./types";
 import { useAssistant } from "./useAssistant";
 import { MicrophoneStatus } from "./VoiceControls";
@@ -75,6 +75,24 @@ export function Dashboard() {
   const [page, setPage] = useState<Page>("Chat");
   // What ARAI makes should be seen being made.
   useEffect(() => core.on("create.changed", ({ by }) => by === "arai" && setPage("Create")), [core]);
+  const [handsRequest, setHandsRequest] = useState<"start" | "stop" | null>(null);
+  const handsAnswered = useCallback(() => setHandsRequest(null), []);
+  useEffect(
+    () =>
+      core.on("app.go", ({ action }: { action: string }) => {
+        const wanted = PAGES.find((name) => name.toLowerCase() === action);
+        if (wanted || action === "start_hands") {
+          setPage(wanted ?? "Create");
+          showDashboard();
+        }
+        if (action === "start_hands") setHandsRequest("start");
+        else if (action === "stop_hands") setHandsRequest("stop");
+        else if (action === "show_small_window") showCompact();
+        else if (action === "hide_small_window") hideCompact();
+        else if (action === "hide_dashboard") hideDashboard();
+      }),
+    [core],
+  );
   const openChat = (id: string | null) => {
     setPage("Chat");
     void openConversation(id);
@@ -122,7 +140,7 @@ export function Dashboard() {
         {page === "Chat" && <ChatPage />}
         {page === "Create" && (
           <Suspense fallback={<p className="lead">Opening the space...</p>}>
-            <CreatePage />
+            <CreatePage handsRequest={handsRequest} onHandsAnswered={handsAnswered} />
           </Suspense>
         )}
         {page === "Memory" && <MemoryPage />}

@@ -33,6 +33,10 @@ export function hideCompact(): void {
   if (isTauri()) void invoke("hide_compact");
 }
 
+export function hideDashboard(): void {
+  if (isTauri()) void invoke("hide_dashboard");
+}
+
 export function needAttention(): void {
   if (isTauri()) void invoke("need_attention");
 }
