@@ -134,9 +134,10 @@ function Permissions() {
   };
   return (
     <>
-      <h3>Saved permissions</h3>
+      <h3>Folders and other permissions</h3>
       <p className="lead">
-        ARAI does these without asking. A folder includes everything inside it, so choose narrow ones.
+        ARAI does these without asking. Add the folders it may search, read and open files from. A folder includes
+        everything inside it, so choose narrow ones.
       </p>
       <ul className="list">
         {grants.map((grant) => (
@@ -147,7 +148,7 @@ function Permissions() {
         ))}
       </ul>
       {grants.length === 0 && <p className="nothing">None. ARAI asks every time.</p>}
-      <button onClick={() => void add()}>Let ARAI read a folder</button>
+      <button onClick={() => void add()}>Add a folder</button>
     </>
   );
 }

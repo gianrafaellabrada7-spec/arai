@@ -127,19 +127,37 @@ class SpeechText:
 
     # Long enough that "Dr." or "3.5" isn't taken for a sentence, short enough to start soon.
     SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]*_]*\s+(?=[\"'(\[*_]*[A-Z0-9¿¡])|\n+")
+    # The very first words are worth cutting earlier, because someone is waiting to hear them.
+    FIRST_PAUSE = re.compile(r"(?<=[^\W\d][.!?…])[\"')\]*_]*(?=\s|$)|(?<=[^\W\d][,;:])\s+")
+    FIRST_CLAUSE_CHARACTERS = 24
     ABBREVIATION = re.compile(r"\b(?:Dr|Mr|Mrs|Ms|Engr|Prof|St|vs|etc|e\.g|i\.e|approx|No|Fig)\.$")
 
     def __init__(self) -> None:
         self._text = ""
         self._in_code = False
         self._said_table = False
+        self._said_anything = False
 
     def add(self, piece: str) -> list[str]:
         self._text += piece
-        return self._take(final=False)
+        first = [] if self._said_anything else self._take_first()
+        return first + self._take(final=False)
 
     def finish(self) -> list[str]:
         return self._take(final=True)
+
+    def _take_first(self) -> list[str]:
+        for match in self.FIRST_PAUSE.finditer(self._text):
+            part = self._text[: match.start()]
+            ends_sentence = part[-1] not in ",;:"
+            if "`" in part or "\n" in part:
+                return []
+            if self.ABBREVIATION.search(part):
+                continue
+            if ends_sentence or len(part) >= self.FIRST_CLAUSE_CHARACTERS:
+                self._text = self._text[match.end() :]
+                return self._say(part)
+        return []
 
     def _take(self, final: bool) -> list[str]:
         sentences = []
@@ -172,4 +190,7 @@ class SpeechText:
             return ["The table is on your screen."]
         self._said_table = False
         text = speakable(line)
-        return [text] if re.search(r"\w", text) else []
+        if not re.search(r"\w", text):
+            return []
+        self._said_anything = True
+        return [text]

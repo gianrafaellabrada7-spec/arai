@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 HOLD_SECONDS = 0.4  # A shorter press means "listen until I stop talking".
 END_SILENCE_SECONDS = 0.8
+DRAFT_SILENCE_SECONDS = 0.3  # Start writing down what was said while making sure it ended.
 NOTHING_SAID_SECONDS = 6
 LONGEST_SECONDS = 120
 INTERRUPT_SECONDS = 0.35
@@ -73,6 +74,9 @@ class Recording:
     length: int = 0
     speech: int = 0
     silence: int = 0
+    # Writing it down early, and how much speech that covers.
+    draft: "asyncio.Task[str] | None" = None
+    draft_speech: int = 0
 
     def add(self, samples: Samples, speaking: bool) -> None:
         self.parts.append(samples)
@@ -82,6 +86,25 @@ class Recording:
             self.silence = 0
         else:
             self.silence += len(samples)
+
+
+class Timing:
+    """How long each part of answering took, to show where any waiting comes from."""
+
+    def __init__(self) -> None:
+        self._last = 0.0
+        self.seconds: dict[str, float] = {}
+
+    def start(self) -> None:
+        self._last = asyncio.get_running_loop().time()
+        self.seconds = {}
+
+    def mark(self, step: str) -> None:
+        """The first time a step is reached, note how long it took."""
+        if step not in self.seconds:
+            now = asyncio.get_running_loop().time()
+            self.seconds[step] = round(now - self._last, 2)
+            self._last = now
 
 
 class Voice:
@@ -114,6 +137,8 @@ class Voice:
         self._played = asyncio.Event()
         self._reply_id: str | None = None
         self._writing: SpeechText | None = None
+        self._timing = Timing()
+        self._last_timing: dict[str, float] = {}
         self._tasks: set[asyncio.Task] = set()
         self._setup: asyncio.Task | None = None
         self._cancel_setup = threading.Event()
@@ -150,6 +175,7 @@ class Voice:
             "mic_open": self.mic_open,
             "muted": self.muted,
             "problem": self.problem,
+            "last_timing": self._last_timing,
         }
 
     def _changed(self) -> None:
@@ -372,6 +398,8 @@ class Voice:
             return
         elif recording.speech and recording.silence >= END_SILENCE_SECONDS * RATE_IN:
             self._finish_listening()
+        elif recording.speech and recording.silence >= DRAFT_SILENCE_SECONDS * RATE_IN:
+            self._start_draft(recording)
         elif not recording.speech and recording.length >= NOTHING_SAID_SECONDS * RATE_IN:
             self._rest()
 
@@ -380,19 +408,34 @@ class Voice:
         if recording is None or not recording.speech:
             self._rest()
             return
+        self._timing.start()
         self._set_phase("transcribing")
         self._start(self._understand(recording))
 
-    async def _understand(self, recording: Recording) -> None:
-        engines = self._engines
-        if engines is None:
-            return
-        text = await asyncio.to_thread(
-            engines.transcriber.write_down,
+    async def _write_down(self, recording: Recording) -> str:
+        if self._engines is None:
+            return ""
+        return await asyncio.to_thread(
+            self._engines.transcriber.write_down,
             np.concatenate(recording.parts),
             self.settings.voice_language,
             recording.speech / RATE_IN,
         )
+
+    def _start_draft(self, recording: Recording) -> None:
+        """Usually the user has finished, and then the text is ready the moment that is sure."""
+        if recording.draft is None or (
+            recording.draft.done() and recording.draft_speech != recording.speech
+        ):
+            recording.draft_speech = recording.speech
+            recording.draft = self._start(self._write_down(recording))
+
+    async def _understand(self, recording: Recording) -> None:
+        if recording.draft and recording.draft_speech == recording.speech:
+            text = await recording.draft
+        else:
+            text = await self._write_down(recording)
+        self._timing.mark("understand")
         if self.phase != "transcribing" or self._recording:
             return  # Stopped, or listening again, in the meantime.
         if recording.check:
@@ -436,6 +479,7 @@ class Voice:
         if self._writing is None or self._sentences is None:
             return
         if event == "message.delta" and data["id"] == self._reply_id:
+            self._timing.mark("think")
             self._say(self._writing.add(data["text"]))
         elif event == "approval.requested":
             title = data["title"][:1].lower() + data["title"][1:]
@@ -485,6 +529,10 @@ class Voice:
                 return
             if self.phase != "speaking" and len(audio):
                 self._forget_audio()
+                self._timing.mark("speak")
+                if "think" in self._timing.seconds:
+                    self._last_timing = self._timing.seconds
+                    log.info("Spoken answer took %s", self._last_timing)
                 self._set_phase("speaking")
             seconds += len(audio) / AUDIO_PIECE
             pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")

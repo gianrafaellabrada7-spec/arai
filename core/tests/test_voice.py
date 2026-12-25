@@ -102,6 +102,32 @@ async def test_tap_listens_until_silence_then_speaks_the_reply(assistant, talk, 
     await until(lambda: talk.phase == "ready")
 
 
+async def test_the_text_is_written_down_while_waiting_for_silence(talk):
+    talk.engines.transcriber.texts = ["first", "first and second"]
+    talk.press()
+    talk.release()
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.4))
+    await until(lambda: len(talk.engines.transcriber.heard) == 1)
+    assert talk.phase == "listening"
+    # More speech makes the early text useless.
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+    await until(lambda: talk.phase == "speaking")
+    assert len(talk.engines.transcriber.heard) == 2
+    assert talk.assistant.brain.turns[0].text == "first and second"
+    assert set(talk.status()["last_timing"]) == {"understand", "think", "speak"}
+
+
+async def test_the_early_text_is_used_when_nothing_more_is_said(talk):
+    talk.engines.transcriber.texts = ["what time is it"]
+    talk.press()
+    talk.release()
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.4))
+    await until(lambda: len(talk.engines.transcriber.heard) == 1)
+    feed(talk, sound(QUIET, 0.5))
+    await until(lambda: talk.phase == "speaking")
+    assert talk.assistant.brain.turns[0].text == "what time is it"
+
+
 async def test_holding_ignores_pauses_until_release(talk, monkeypatch):
     monkeypatch.setattr(service, "HOLD_SECONDS", 0)
     talk.engines.transcriber.texts = [""]

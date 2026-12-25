@@ -12,35 +12,43 @@ from .registry import Prepared, Tool
 MAX_READ_BYTES = 200_000
 MAX_LISTED = 300
 PREVIEW_CHARACTERS = 4000
+FOLDER_LABEL = "Read and open files in {}"
 
 
-def _path_parameters(**extra: str) -> dict:
-    properties = {"path": "Full path on this PC", **extra}
+def parameters(**about: str) -> dict:
+    """Arguments that are all text and all needed."""
     return {
         "type": "object",
-        "properties": {k: {"type": "string", "description": v} for k, v in properties.items()},
-        "required": list(properties),
+        "properties": {k: {"type": "string", "description": v} for k, v in about.items()},
+        "required": list(about),
         "additionalProperties": False,
     }
 
 
+def path_parameters(**about: str) -> dict:
+    return parameters(path="Full path on this PC", **about)
+
+
+def blocked(tool: str, title: str, detail: str, reason: str) -> Prepared:
+    async def never() -> str:
+        raise AssertionError("A blocked action must not run.")
+
+    return Prepared(Action(tool, Level.BLOCKED, title, detail, reason=reason), never)
+
+
+def locate(tool: str, title: str, raw: str, data_dir: Path) -> Path | Prepared:
+    """The real path, or a refusal if ARAI never goes there."""
+    try:
+        path = resolve(raw)
+    except PathNotAllowed as error:
+        return blocked(tool, title, raw, str(error))
+    if is_private(path, data_dir):
+        reason = "This place can hold passwords or keys, so ARAI never opens it."
+        return blocked(tool, title, str(path), reason)
+    return path
+
+
 def file_tools(data_dir: Path) -> list[Tool]:
-    def blocked(tool: str, title: str, detail: str, reason: str) -> Prepared:
-        async def never() -> str:
-            raise AssertionError("A blocked action must not run.")
-
-        return Prepared(Action(tool, Level.BLOCKED, title, detail, reason=reason), never)
-
-    def locate(tool: str, title: str, raw: str) -> Path | Prepared:
-        try:
-            path = resolve(raw)
-        except PathNotAllowed as error:
-            return blocked(tool, title, raw, str(error))
-        if is_private(path, data_dir):
-            reason = "This place can hold passwords or keys, so ARAI never opens it."
-            return blocked(tool, title, str(path), reason)
-        return path
-
     def reading(tool: str, title: str, path: Path, folder: Path) -> Action:
         return Action(
             tool,
@@ -48,12 +56,12 @@ def file_tools(data_dir: Path) -> list[Tool]:
             title,
             str(path),
             grant_keys=folder_keys("read", folder),
-            grant_label=f"Read files in {folder}",
+            grant_label=FOLDER_LABEL.format(folder),
             reason="What ARAI reads is sent to Claude, unless you use the local model.",
         )
 
     def list_folder(arguments: dict) -> Prepared:
-        path = locate("list_folder", "Look inside a folder", arguments["path"])
+        path = locate("list_folder", "Look inside a folder", arguments["path"], data_dir)
         if isinstance(path, Prepared):
             return path
 
@@ -70,7 +78,7 @@ def file_tools(data_dir: Path) -> list[Tool]:
         return Prepared(reading("list_folder", "Look inside a folder", path, path), run)
 
     def read_file(arguments: dict) -> Prepared:
-        path = locate("read_file", "Read a file", arguments["path"])
+        path = locate("read_file", "Read a file", arguments["path"], data_dir)
         if isinstance(path, Prepared):
             return path
 
@@ -92,7 +100,7 @@ def file_tools(data_dir: Path) -> list[Tool]:
         return Prepared(reading("read_file", "Read a file", path, path.parent), run)
 
     def create_folder(arguments: dict) -> Prepared:
-        path = locate("create_folder", "Create a folder", arguments["path"])
+        path = locate("create_folder", "Create a folder", arguments["path"], data_dir)
         if isinstance(path, Prepared):
             return path
 
@@ -112,7 +120,7 @@ def file_tools(data_dir: Path) -> list[Tool]:
 
     def write_file(arguments: dict) -> Prepared:
         content = arguments["content"]
-        path = locate("write_file", "Write a file", arguments["path"])
+        path = locate("write_file", "Write a file", arguments["path"], data_dir)
         if isinstance(path, Prepared):
             return path
         if path.is_dir():
@@ -164,12 +172,12 @@ def file_tools(data_dir: Path) -> list[Tool]:
         return Prepared(action, run)
 
     return [
-        Tool("list_folder", "List what is in a folder on this PC.", _path_parameters(),
+        Tool("list_folder", "List what is in a folder on this PC.", path_parameters(),
              list_folder),
-        Tool("read_file", "Read a text file on this PC.", _path_parameters(), read_file),
-        Tool("create_folder", "Create a new folder on this PC.", _path_parameters(),
+        Tool("read_file", "Read a text file on this PC.", path_parameters(), read_file),
+        Tool("create_folder", "Create a new folder on this PC.", path_parameters(),
              create_folder),
         Tool("write_file",
              "Write a text file on this PC. Replacing an existing file always asks the user.",
-             _path_parameters(content="The complete contents of the file"), write_file),
+             path_parameters(content="The complete contents of the file"), write_file),
     ]  # fmt: skip

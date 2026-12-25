@@ -50,6 +50,19 @@ function Download() {
   );
 }
 
+/** Shows where the wait goes, so it is clear what to change. */
+function LastAnswer() {
+  const { voice } = useAssistant();
+  const { understand, think, speak } = voice?.last_timing ?? {};
+  if (understand === undefined || think === undefined || speak === undefined) return null;
+  return (
+    <p className="lead">
+      Your last spoken answer started after {(understand + think + speak).toFixed(1)} s: {understand.toFixed(1)} s to
+      write down what you said, {think.toFixed(1)} s for the brain, and {speak.toFixed(1)} s to make the voice.
+    </p>
+  );
+}
+
 export function VoiceSettings({ settings, save }: { settings: Settings; save: (changes: Partial<Settings>) => void }) {
   const { core, attempt, voice } = useAssistant();
   const [checking, setChecking] = useState(false);
@@ -120,6 +133,17 @@ export function VoiceSettings({ settings, save }: { settings: Settings; save: (c
                   </select>
                 </label>
               )}
+              {settings.brain !== "local" && (
+                <label className="field">
+                  <span>Claude model for spoken questions</span>
+                  <select value={settings.spoken_model} onChange={(e) => save({ spoken_model: e.target.value })}>
+                    <option value="claude-haiku-5-5">Haiku 5.5: fastest</option>
+                    <option value="claude-sonnet-5-6">Sonnet 5.6: quick</option>
+                    <option value="">The same as for typing</option>
+                  </select>
+                </label>
+              )}
+              <LastAnswer />
               <label className="field">
                 <span>ARAI's voice</span>
                 <select value={settings.voice_name} onChange={(e) => save({ voice_name: e.target.value })}>

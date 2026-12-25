@@ -1,6 +1,7 @@
 """Claude, through the Claude Agent SDK, on the user's own plan or their API key."""
 
 import asyncio
+import base64
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -49,6 +50,7 @@ class ClaudeBrain:
         work_dir: Path,
         model: str,
         user_name: str,
+        spoken_model: str = "",
         api_key: str | None = None,
         budget_left: Callable[[], float] | None = None,
         record_cost: Callable[[float], None] | None = None,
@@ -58,6 +60,9 @@ class ClaudeBrain:
         self.work_dir = work_dir
         self.model = model
         self.user_name = user_name
+        # A quicker model for spoken questions. Empty means the same one.
+        self.spoken_model = spoken_model
+        self._model_in_use = model
         self.api_key = api_key
         self.budget_left = budget_left
         self.record_cost = record_cost
@@ -124,10 +129,11 @@ class ClaudeBrain:
         def adapt(name: str) -> Callable:
             async def handler(arguments: dict) -> dict:
                 result = await self.tools.call(name, arguments)
-                return {
-                    "content": [{"type": "text", "text": result.text}],
-                    "is_error": not result.ok,
-                }
+                content = [{"type": "text", "text": result.text}]
+                if result.picture:
+                    data = base64.b64encode(result.picture).decode()
+                    content.append({"type": "image", "data": data, "mimeType": "image/jpeg"})
+                return {"content": content, "is_error": not result.ok}
 
             return handler
 
@@ -175,6 +181,7 @@ class ClaudeBrain:
                 "Part of ARAI is missing. Reinstall ARAI to fix it.", "not_ready"
             ) from error
         self._client = client
+        self._model_in_use = self.model
         self._session_cost = 0.0
 
     async def prepare(self) -> None:
@@ -199,6 +206,10 @@ class ClaudeBrain:
                     await self._connect()
                     fresh = True
             self._replying = True
+            model = (turn.spoken and self.spoken_model) or self.model
+            if model != self._model_in_use:
+                await self._client.set_model(model)
+                self._model_in_use = model
             await self._client.query(turn_text(turn, include_history=fresh))
             async for text in self._read():
                 yield text

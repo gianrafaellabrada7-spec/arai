@@ -51,6 +51,7 @@ export interface Grant {
 export interface Settings {
   brain: BrainName;
   claude_model: string;
+  spoken_model: string;
   local_model: string;
   ollama_url: string;
   fall_back_to_local: boolean;
@@ -77,12 +78,21 @@ export interface VoiceStatus {
   mic_open: boolean;
   muted: boolean;
   problem: string;
+  /** Seconds the last spoken answer took, step by step. */
+  last_timing: { understand?: number; think?: number; speak?: number };
 }
 
 export interface CameraStatus {
   open: boolean;
   /** What it is being used for, in words. */
   uses: string[];
+}
+
+/** What ARAI just saw. Shown until the next message, and never saved. */
+export interface Picture {
+  conversation_id: string | null;
+  source: "camera" | "screen";
+  jpeg: string;
 }
 
 export interface Overview {

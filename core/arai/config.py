@@ -33,6 +33,8 @@ def default_data_dir() -> Path:
 class Settings(BaseModel):
     brain: BrainName = "claude_plan"
     claude_model: str = Field("claude-opus-5-6", min_length=1, max_length=100)
+    # Spoken questions need a quick answer more than a deep one. Empty means the same model.
+    spoken_model: str = Field("claude-sonnet-5-6", max_length=100)
     local_model: str = Field("gemma4:12b", min_length=1, max_length=100)
     ollama_url: str = "http://127.0.0.1:11434"
     fall_back_to_local: bool = True

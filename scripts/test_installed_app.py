@@ -110,7 +110,7 @@ def first_run(playwright, folder: Path) -> None:
     navigation.get_by_text("Settings").click()
     expect(page.get_by_text("Claude isn't signed in on this PC.")).to_be_visible(timeout=60_000)
     page.get_by_text("Use the local model if Claude").click()
-    expect(page.get_by_role("checkbox")).not_to_be_checked()
+    expect(page.get_by_label("Use the local model if Claude")).not_to_be_checked()
     page.screenshot(path=PICTURES / "settings.png")
 
     navigation.get_by_text("Chat").click()
@@ -147,6 +147,35 @@ def first_run(playwright, folder: Path) -> None:
     expect(page.get_by_text("Result: Created")).to_be_visible(timeout=30_000)
     assert folder.is_dir(), "ARAI said it made the folder, but it isn't there"
     print("ok: an action waited for approval, then really happened")
+    create(page)
+
+
+def create(page: Page) -> None:
+    """The build server's camera shows a test picture, so this finds no hands."""
+    navigation = page.get_by_role("navigation")
+    navigation.get_by_text("Create").click()
+    page.get_by_role("button", name="Box", exact=True).click()
+    page.get_by_label("Width").fill("35")
+    page.get_by_label("Width").press("Enter")
+    page.get_by_role("button", name="Undo").click()
+    expect(page.get_by_label("Width")).to_have_value("20")
+    page.get_by_role("button", name="Redo").click()
+    expect(page.get_by_label("Width")).to_have_value("35")
+    print("ok: a box can be made, resized and undone in the 3D space")
+
+    page.get_by_role("button", name="Use my hands").click()
+    expect(page.get_by_text("The camera is off")).to_be_visible()
+    navigation.get_by_text("Settings").click()
+    page.get_by_label("Use the camera").click()
+    navigation.get_by_text("Create").click()
+    page.get_by_role("button", name="Use my hands").click()
+    expect(page.get_by_role("button", name="Stop using hands")).to_be_visible(timeout=60_000)
+    expect(page.get_by_text("On: following your hands")).to_be_visible()
+    page.screenshot(path=PICTURES / "create.png")
+    page.get_by_role("button", name="Turn off").click()
+    expect(page.get_by_role("button", name="Use my hands")).to_be_visible()
+    expect(page.get_by_text("Off until needed")).to_be_visible()
+    print("ok: hand tracking starts, shows that the camera is on, and stops with it")
 
 
 def second_run(playwright) -> None:

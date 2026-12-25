@@ -9,11 +9,19 @@ from ..permissions.gate import Action, PermissionGate
 
 
 @dataclass(frozen=True)
+class Seen:
+    """What a tool looked at: words about it, and the picture as a JPEG."""
+
+    text: str
+    picture: bytes
+
+
+@dataclass(frozen=True)
 class Prepared:
     """An action and the exact work it stands for, fixed before the user is asked."""
 
     action: Action
-    run: Callable[[], Awaitable[str]]
+    run: Callable[[], Awaitable[str | Seen]]
 
 
 @dataclass(frozen=True)
@@ -28,6 +36,7 @@ class Tool:
 class ToolResult:
     text: str
     ok: bool
+    picture: bytes | None = None
 
 
 class ToolRegistry:
@@ -65,7 +74,7 @@ class ToolRegistry:
         log = self.gate.log
         self.on_running(prepared.action.title)
         try:
-            text = await prepared.run()
+            result = await prepared.run()
         except (ValueError, OSError) as error:
             log.update(decision.entry_id, outcome="failed", note=str(error))
             return ToolResult(f"That failed: {error}", False)
@@ -73,4 +82,6 @@ class ToolRegistry:
             log.update(decision.entry_id, outcome="unknown", note="Stopped while running.")
             raise
         log.update(decision.entry_id, outcome="done")
-        return ToolResult(text, True)
+        if isinstance(result, Seen):
+            return ToolResult(result.text, True, result.picture)
+        return ToolResult(result, True)

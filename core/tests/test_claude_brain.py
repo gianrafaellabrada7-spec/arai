@@ -5,8 +5,11 @@ import json
 import os
 
 import pytest
+from PIL import Image
 
 from arai.brain.claude import ClaudeBrain
+from arai.tools.vision import vision_tools
+from arai.vision.screen import as_jpeg
 
 from .fake_claude_api import FakeClaude, say, use
 from .helpers import next_request
@@ -100,6 +103,30 @@ async def test_tool_waits_for_approval_then_runs(ready, claude, tmp_path):
     _, reply = await task
     assert target.is_dir() and reply["text"] == "On it.\n\nDone."
     assert "Created" in newest_input(claude.requests[1])
+
+
+async def test_a_picture_reaches_the_model(ready, claude):
+    picture = as_jpeg(Image.new("RGB", (64, 48), "teal"))
+
+    async def take():
+        return picture
+
+    ready.screen.look = take
+    ready.tools.tools.clear()
+    ready.tools.add(*vision_tools(ready.camera, ready.screen, ready._show_picture))
+    ready.gate.add_grant("look:screen", "Look at the screen")
+    claude.replies = [[use("mcp__arai__look_at_screen")], [say("Teal.")]]
+    _, reply = await ask(ready, "what color is my screen?")
+    assert reply["text"] == "Teal."
+    assert '"type": "image"' in newest_input(claude.requests[1])
+
+
+async def test_spoken_questions_use_the_quicker_model(ready, claude):
+    for spoken in (True, False):
+        ready.send("hi", None, spoken=spoken)
+        await asyncio.wait_for(ready._turn, 60)
+    models = [request["model"] for request in claude.requests]
+    assert models[0].startswith("claude-sonnet-5-6") and models[-1].startswith("claude-opus-5-6")
 
 
 async def test_refusal_reaches_the_model(ready, claude, tmp_path):
