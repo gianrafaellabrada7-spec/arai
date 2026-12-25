@@ -30,6 +30,17 @@ Corners = Literal["square", "soft", "round"]
 Side = Literal["left", "right"]
 ChatWidth = Literal["normal", "wide"]
 Color = Annotated[str, AfterValidator(color_code)]
+HandMarker = Literal["ring", "dot", "cross", "hand"]
+SpaceBackdrop = Literal["app", "plain", "fade", "stars"]
+SpaceFloor = Literal["grid", "dots", "solid", "none"]
+
+
+def _own_or_theme(value: str) -> str:
+    return "" if value.strip().lower() in ("", "theme") else color_code(value)
+
+
+# Empty means that it follows the theme.
+OwnColor = Annotated[str, AfterValidator(_own_or_theme)]
 
 # Accent, second accent, background.
 THEMES = {
@@ -65,6 +76,15 @@ class Appearance(BaseModel):
     font: FontChoice = "standard"
     text_size: float = Field(1.0, ge=0.85, le=1.4)
     motion: bool = True
+    # The Create page: how hands are shown, and what is around the objects.
+    hand_color: OwnColor = ""
+    hand_color_2: OwnColor = ""  # The second hand. Empty means the same as the first.
+    hand_marker: HandMarker = "ring"
+    hand_size: float = Field(1.0, ge=0.5, le=2.5)
+    space_backdrop: SpaceBackdrop = "app"
+    space_background: OwnColor = ""
+    space_floor: SpaceFloor = "grid"
+    space_floor_color: OwnColor = ""
 
 
 BACKDROPS: tuple[str, ...] = get_args(Backdrop)
@@ -73,6 +93,9 @@ FONTS: tuple[str, ...] = get_args(FontChoice)
 CORNERS: tuple[str, ...] = get_args(Corners)
 SIDES: tuple[str, ...] = get_args(Side)
 CHAT_WIDTHS: tuple[str, ...] = get_args(ChatWidth)
+HAND_MARKERS: tuple[str, ...] = get_args(HandMarker)
+SPACE_BACKDROPS: tuple[str, ...] = get_args(SpaceBackdrop)
+SPACE_FLOORS: tuple[str, ...] = get_args(SpaceFloor)
 CHANGEABLE = set(Appearance.model_fields) - {"picture"}
 
 
@@ -110,7 +133,15 @@ class Look:
             raise ValueError(f"These can't be changed: {', '.join(sorted(unknown))}.")
         if changes.get("backdrop") == "picture" and not self.current.picture:
             raise ValueError("Choose a picture on the Appearance page first.")
-        return self._set({**self.current.model_dump(), **changes})
+        look = {**self.current.model_dump(), **changes}
+        # A colour of its own only shows when the space doesn't use the app's background.
+        if (
+            _own_or_theme(str(changes.get("space_background") or ""))
+            and "space_backdrop" not in changes
+            and look["space_backdrop"] == "app"
+        ):
+            look["space_backdrop"] = "plain"
+        return self._set(look)
 
     def reset(self) -> dict:
         """The original look. The picture stays, so it can be chosen again."""

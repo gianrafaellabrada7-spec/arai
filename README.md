@@ -126,6 +126,11 @@ wireframe, glass, metal or glow), place and turn it exactly, and duplicate it.
 | Your arms get tired, or small moves are hard | **Hand movement** to Small, or to Wide |
 | You want even sizes and places | **Snap to** 1, 5 or 10 cm |
 
+**Hand look** and **Space look**, in the same place, change the colors: one for each hand, the marker's
+shape and size (or your whole hand drawn in the space), and the 3D space's own background and floor.
+You can ask for these too: "make my hands pink", "put stars behind the 3D space". They are saved with
+your looks on the Appearance page.
+
 Limits for now: there are eleven shapes, hands can't turn an object (ask ARAI or use the mouse), and
 hands far from the camera may be missed. Hands are found on this PC, and the camera picture isn't sent
 anywhere for this.

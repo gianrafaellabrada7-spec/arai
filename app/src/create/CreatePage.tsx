@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Composer, MessageView } from "../Chat";
 import { ConfirmButton } from "../ConfirmButton";
 import { useLook } from "../look";
 import { stateLabel } from "../Orb";
 import { useAssistant } from "../useAssistant";
 import "./create.css";
-import { type Pointer, USUAL_FEEL } from "./gestures";
+import { type Landmark, type Pointer, USUAL_FEEL } from "./gestures";
 import { HandSettings } from "./HandSettings";
+import { handColors, spaceColors } from "./looks";
+import { LookSettings } from "./LookSettings";
 import { type Doing, Manipulator, snapPosition, snapSize } from "./manipulate";
 import {
   LARGEST,
@@ -204,6 +206,7 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   const video = useRef<HTMLVideoElement>(null);
   const drawing = useRef<HTMLCanvasElement>(null);
   const cursors = useRef<HTMLDivElement>(null);
+  const bigHands = useRef<HTMLCanvasElement>(null);
   const readout = useRef<HTMLParagraphElement>(null);
   const view = useRef<SpaceView | null>(null);
   const hands = useRef<Manipulator | null>(null);
@@ -280,7 +283,13 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
     };
   }, [core, attempt, run]);
 
-  const follow = useCallback((pointers: Pointer[]) => {
+  const { look, palette, change: changeLook } = useLook();
+  const paint = useRef({ colors: ["", ""] as [string, string], look });
+  paint.current = { colors: handColors(look, palette), look };
+  const firstColor = useRef("");
+  firstColor.current = paint.current.colors[0];
+
+  const follow = useCallback((pointers: Pointer[], found: Landmark[][], drawer: typeof import("./hands") | null) => {
     const manipulator = hands.current;
     if (!manipulator || !view.current) return;
     if (pointers.length === 0) manipulator.release();
@@ -291,6 +300,9 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
     const free = manipulator.doing === "idle" ? pointers[0] : undefined;
     view.current.hover(free ? view.current.pick(free) : null);
     const marks = cursors.current?.children ?? [];
+    // The hand seen first keeps the first color, whatever order they are found in.
+    const oldest = Math.min(...pointers.map((pointer) => pointer.id));
+    const colorOf = (pointer: Pointer) => paint.current.colors[pointer.id === oldest ? 0 : 1];
     for (let i = 0; i < marks.length; i++) {
       const mark = marks[i] as HTMLElement;
       const pointer = pointers[i];
@@ -299,9 +311,17 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
       mark.style.left = `${pointer.x * 100}%`;
       mark.style.top = `${pointer.y * 100}%`;
       mark.classList.toggle("pinching", pointer.pinching);
+      mark.style.color = colorOf(pointer);
     }
+    const sheet = bigHands.current;
+    if (!sheet) return;
+    const { hand_marker, hand_size } = paint.current.look;
+    const shown = hand_marker === "hand" ? found : [];
+    const picture = video.current;
+    if (drawer) drawer.drawBigHands(sheet, pointers, shown, colorOf, hand_size, (picture?.videoWidth || 16) / (picture?.videoHeight || 9));
+    else sheet.getContext("2d")?.clearRect(0, 0, sheet.width, sheet.height);
   }, []);
-  const { status, problem, start, stop } = useHands(video, drawing, follow, feel);
+  const { status, problem, start, stop } = useHands(video, drawing, follow, feel, firstColor);
   useEffect(() => {
     lastSeen.current = performance.now();
     setUnseen(false);
@@ -315,11 +335,8 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   }, [handsRequest, onHandsAnswered, start, stop]);
 
   useEffect(() => view.current?.setMouseTool(tool), [tool]);
-  const { look, palette } = useLook();
-  useEffect(() => {
-    const { "--night": night, "--floor": floor, "--text": marked } = palette.vars;
-    view.current?.setColors({ night: night!, floor: floor!, marked: marked!, clear: look.backdrop !== "plain" });
-  }, [palette, look.backdrop]);
+  const colors = useMemo(() => spaceColors(look, palette), [look, palette]);
+  useEffect(() => view.current?.setColors(colors), [colors]);
   useEffect(() => view.current?.showHandles(status !== "on"), [status]);
 
   const selected = space?.objects.find((object) => object.id === space.selected);
@@ -341,9 +358,10 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   const reply = messages.at(-1);
   return (
     <div className="create">
-      <div className="space">
+      <div className="space" style={{ "--on-space": colors.marked, "--hand-size": look.hand_size } as CSSProperties}>
         <canvas ref={canvas} aria-label="3D space" />
-        <div className="cursors" ref={cursors} aria-hidden="true">
+        <canvas ref={bigHands} className="big-hands" aria-hidden="true" />
+        <div className="cursors" data-marker={look.hand_marker} ref={cursors} aria-hidden="true">
           <i hidden />
           <i hidden />
         </div>
@@ -435,10 +453,13 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
           )}
           {problem && <p className="problem">{problem}</p>}
           {overview && status !== "starting" && (
-            <HandSettings
-              settings={overview.settings}
-              save={(changes) => void run("settings.update", { changes })}
-            />
+            <>
+              <HandSettings
+                settings={overview.settings}
+                save={(changes) => void run("settings.update", { changes })}
+              />
+              <LookSettings look={look} palette={palette} change={changeLook} />
+            </>
           )}
           {status === "off" ? (
             <button className="primary" disabled={!connected || Boolean(failure)} onClick={() => void start()}>

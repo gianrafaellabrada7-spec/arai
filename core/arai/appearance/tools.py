@@ -12,7 +12,10 @@ from .look import (
     CHAT_WIDTHS,
     CORNERS,
     FONTS,
+    HAND_MARKERS,
     SIDES,
+    SPACE_BACKDROPS,
+    SPACE_FLOORS,
     THEMES,
     VISUALS,
     Look,
@@ -20,6 +23,7 @@ from .look import (
 )
 
 COLOR = "A code like #1a0b2e, or a simple colour name"
+OWN_COLOR = f"{COLOR}, or theme to follow the app's colours"
 CHOICES = {
     "theme": {
         "type": "string",
@@ -61,6 +65,31 @@ CHOICES = {
     "picture_dim": {"type": "number", "description": "Darkens the picture, from 0 to 0.9"},
     "picture_blur": {"type": "integer", "description": "Blurs the picture, from 0 to 30"},
     "motion": {"type": "boolean", "description": "Whether anything is animated"},
+    "hand_color": {
+        "type": "string",
+        "description": f"The marker that follows the user's hand in the Create space. {OWN_COLOR}",
+    },
+    "hand_color_2": {
+        "type": "string",
+        "description": f"Another colour for the second hand. {OWN_COLOR}",
+    },
+    "hand_marker": {
+        "type": "string",
+        "enum": list(HAND_MARKERS),
+        "description": "The marker's shape. hand draws the whole hand with its fingers",
+    },
+    "hand_size": {"type": "number", "description": "The marker's size. 1 is normal, 0.5 to 2.5"},
+    "space_backdrop": {
+        "type": "string",
+        "enum": list(SPACE_BACKDROPS),
+        "description": "Behind the 3D objects in Create only. app is the same as the rest of ARAI",
+    },
+    "space_background": {
+        "type": "string",
+        "description": f"The 3D space's own background colour. {OWN_COLOR}",
+    },
+    "space_floor": {"type": "string", "enum": list(SPACE_FLOORS)},
+    "space_floor_color": {"type": "string", "description": f"The 3D space's floor. {OWN_COLOR}"},
 }
 
 
@@ -99,8 +128,8 @@ def appearance_tools(look: Look) -> list[Tool]:
     return [
         Tool(
             "change_appearance",
-            "Change how the ARAI app itself looks. Only what you give changes, and the user "
-            "sees it at once.",
+            "Change how the ARAI app itself looks, including the hand markers and the 3D space in "
+            "Create. Only what you give changes, and the user sees it at once.",
             {
                 "type": "object",
                 "properties": CHOICES,

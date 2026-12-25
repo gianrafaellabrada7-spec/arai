@@ -83,12 +83,12 @@ export async function watchHands(
 }
 
 /** Draw the found hands over the small camera picture. */
-export function drawHands(canvas: HTMLCanvasElement, hands: Landmark[][]): void {
+export function drawHands(canvas: HTMLCanvasElement, hands: Landmark[][], color: string): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const { width, height } = canvas;
   context.clearRect(0, 0, width, height);
-  context.strokeStyle = getComputedStyle(canvas).getPropertyValue("--accent");
+  context.strokeStyle = color;
   context.lineWidth = 2;
   context.beginPath();
   for (const points of hands) {
@@ -98,4 +98,46 @@ export function drawHands(canvas: HTMLCanvasElement, hands: Landmark[][]): void 
     }
   }
   context.stroke();
+}
+
+/** Draw whole hands over the space, each at its pointer. `hands[i]` belongs to `pointers[i]`. */
+export function drawBigHands(
+  canvas: HTMLCanvasElement,
+  pointers: Pointer[],
+  hands: Landmark[][],
+  colorOf: (pointer: Pointer) => string,
+  size: number,
+  pictureAspect: number,
+): void {
+  const [width, height] = [canvas.clientWidth, canvas.clientHeight];
+  if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.clearRect(0, 0, width, height);
+  context.lineCap = "round";
+  hands.forEach((points, i) => {
+    const pointer = pointers[i];
+    if (!pointer) return;
+    const [thumb, index] = [points[4]!, points[8]!];
+    const middle = { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 };
+    const scale = height * 0.6 * size;
+    const place = ({ x, y }: Landmark): [number, number] => [
+      pointer.x * width - (x - middle.x) * scale * pictureAspect,
+      pointer.y * height + (y - middle.y) * scale,
+    ];
+    context.strokeStyle = context.fillStyle = colorOf(pointer);
+    context.lineWidth = 2 + 1.5 * size;
+    context.globalAlpha = pointer.pinching ? 0.95 : 0.6;
+    context.beginPath();
+    for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
+      context.moveTo(...place(points[start]!));
+      context.lineTo(...place(points[end]!));
+    }
+    context.stroke();
+    for (const point of points) {
+      context.beginPath();
+      context.arc(...place(point), 2 + 2 * size, 0, Math.PI * 2);
+      context.fill();
+    }
+  });
 }

@@ -14,7 +14,7 @@ const RAD = Math.PI / 180;
 const FORGIVING = 0.045;
 
 /** A floor in 10 cm squares. Short lines, because drivers clip very long ones unevenly. */
-function floor(): THREE.LineSegments {
+function gridFloor(): THREE.LineSegments {
   const [half, step] = [300, 10];
   const points: number[] = [];
   for (let line = -half; line <= half; line += step) {
@@ -55,6 +55,63 @@ export interface SpaceColors {
   marked: string;
   /** Whether what is behind the canvas should show. */
   clear: boolean;
+  backdrop: "plain" | "fade" | "stars";
+  ground: "grid" | "dots" | "solid" | "none";
+}
+
+/** A picture that goes from the background color at the top to the floor's at the bottom. */
+function fading(top: string, bottom: string): THREE.Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 512;
+  const context = canvas.getContext("2d")!;
+  const colors = context.createLinearGradient(0, 0, 0, 512);
+  colors.addColorStop(0.15, top);
+  colors.addColorStop(1, bottom);
+  context.fillStyle = colors;
+  context.fillRect(0, 0, 4, 512);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Points all around, too far away to reach. */
+function starfield(): THREE.Points {
+  const places: number[] = [];
+  const at = new THREE.Vector3();
+  for (let i = 0; i < 1600; i++) places.push(...at.randomDirection().multiplyScalar(9000).toArray());
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(places, 3));
+  const look = new THREE.PointsMaterial({ size: 1.8, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 });
+  const stars = new THREE.Points(geometry, look);
+  stars.frustumCulled = false;
+  return stars;
+}
+
+/** The other floors: a dot at every crossing, or one even surface. */
+function dottedFloor(): THREE.Points {
+  const places: number[] = [];
+  for (let x = -300; x <= 300; x += 10) for (let z = -300; z <= 300; z += 10) places.push(x, 0, z);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(places, 3));
+  const dots = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 1.1 }));
+  dots.position.y = -0.05;
+  return dots;
+}
+
+function solidFloor(): THREE.Mesh {
+  const geometry = new THREE.CircleGeometry(600, 64).rotateX(-Math.PI / 2);
+  const surface = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  surface.position.y = -0.1;
+  return surface;
+}
+
+type Drawn = THREE.Object3D & { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] };
+
+function discard(object: Drawn): void {
+  object.removeFromParent();
+  object.geometry.dispose();
+  (object.material as THREE.Material).dispose();
 }
 
 function geometryFor(shape: Shape): THREE.BufferGeometry {
@@ -202,7 +259,10 @@ export interface ViewEvents {
 export class SpaceView implements Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private ground = floor();
+  private ground: Drawn | null = null;
+  private groundKind: SpaceColors["ground"] = "none";
+  private stars: THREE.Points | null = null;
+  private fade: THREE.Texture | null = null;
   private marked = "#ffffff";
   private camera = new THREE.PerspectiveCamera(42, 1, 0.5, 20_000);
   private orbit: OrbitControls;
@@ -224,7 +284,6 @@ export class SpaceView implements Stage {
     const sun = new THREE.DirectionalLight("#ffffff", 2.2);
     sun.position.set(1, 2, 1.5);
     this.scene.add(new THREE.HemisphereLight("#bfe6ff", "#0a1424", 1.4), sun);
-    this.scene.add(this.ground);
     this.camera.position.copy(HOME);
 
     this.orbit = new OrbitControls(this.camera, canvas);
@@ -259,8 +318,9 @@ export class SpaceView implements Stage {
     this.orbit.dispose();
     this.items.forEach((item) => item.dispose());
     this.items.clear();
-    this.ground.geometry.dispose();
-    (this.ground.material as THREE.Material).dispose();
+    if (this.ground) discard(this.ground);
+    if (this.stars) discard(this.stars);
+    this.fade?.dispose();
     this.surroundings?.dispose();
     this.renderer.dispose();
   }
@@ -335,12 +395,31 @@ export class SpaceView implements Stage {
     }
   }
 
-  setColors({ night, floor, marked, clear }: SpaceColors): void {
-    this.scene.background = clear ? null : new THREE.Color(night);
-    this.scene.fog = new THREE.Fog(night, 200, 900);
-    (this.ground.material as THREE.LineBasicMaterial).color.set(floor);
+  setColors({ night, floor, marked, clear, backdrop, ground }: SpaceColors): void {
+    this.fade?.dispose();
+    this.fade = backdrop === "fade" ? fading(night, floor) : null;
+    this.scene.background = clear ? null : (this.fade ?? new THREE.Color(night));
+    // Distant lines sink into the background. A fade has no single color to sink into there.
+    this.scene.fog = new THREE.Fog(this.fade ? floor : night, 200, 900);
+    this.setGround(ground, floor);
+    if (backdrop === "stars" && !this.stars) this.scene.add((this.stars = starfield()));
+    if (backdrop !== "stars" && this.stars) {
+      discard(this.stars);
+      this.stars = null;
+    }
+    (this.stars?.material as THREE.PointsMaterial | undefined)?.color.set(marked);
     this.marked = marked;
     this.refresh();
+  }
+
+  private setGround(kind: SpaceColors["ground"], color: string): void {
+    if (kind !== this.groundKind) {
+      if (this.ground) discard(this.ground);
+      this.ground = { grid: gridFloor, dots: dottedFloor, solid: solidFloor, none: () => null }[kind]();
+      this.groundKind = kind;
+      if (this.ground) this.scene.add(this.ground);
+    }
+    (this.ground?.material as THREE.LineBasicMaterial | undefined)?.color.set(color);
   }
 
   setMouseTool(tool: MouseTool): void {

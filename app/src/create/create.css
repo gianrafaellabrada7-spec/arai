@@ -3,15 +3,24 @@
 .space > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .cursors { position: absolute; inset: 0; pointer-events: none; }
 .cursors i {
-  position: absolute; width: 34px; height: 34px; margin: -17px; border-radius: 50%;
-  border: 2px solid var(--accent); transition: scale 90ms;
+  --width: calc(34px * var(--hand-size)); position: absolute; width: var(--width); height: var(--width);
+  margin: calc(var(--width) / -2); border-radius: 50%; border: 2px solid currentColor; transition: scale 90ms;
 }
-.cursors i.pinching { scale: 0.5; background: var(--accent); }
+.cursors i.pinching { scale: 0.5; background: currentColor; }
+.cursors[data-marker="dot"] i { background: currentColor; opacity: 0.6; }
+.cursors[data-marker="dot"] i.pinching { opacity: 1; }
+.cursors[data-marker="cross"] i {
+  border: 0; border-radius: 0;
+  background: linear-gradient(currentColor, currentColor) center / 100% 3px no-repeat, linear-gradient(currentColor, currentColor) center / 3px 100% no-repeat;
+}
+.cursors[data-marker="cross"] i.pinching { rotate: 45deg; scale: 0.7; }
+.cursors[data-marker="hand"] i { --width: calc(12px * var(--hand-size)); }
+.space > .big-hands { pointer-events: none; }
 .readout {
-  position: absolute; top: 108px; left: 50%; translate: -50%; pointer-events: none;
+  color: var(--on-space); position: absolute; top: 108px; left: 50%; translate: -50%; pointer-events: none;
   font: 600 20px var(--display); font-variant-numeric: tabular-nums; white-space: pre;
 }
-.empty-space { position: absolute; top: 30%; left: 50%; translate: -50%; width: min(340px, 80%); text-align: center; color: var(--quiet); pointer-events: none; }
+.empty-space { position: absolute; top: 30%; left: 50%; translate: -50%; width: min(340px, 80%); text-align: center; color: var(--on-space); pointer-events: none; }
 .empty-space.problem { color: var(--amber); }
 .tools { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; pointer-events: none; }
 .tools .group { display: flex; gap: 2px; padding: 3px; background: var(--hull); border: 1px solid var(--line); border-radius: calc(8px * var(--roundness)); pointer-events: auto; }
@@ -42,3 +51,7 @@
 .inspector .row > button { flex: 1; }
 .hands { max-height: calc(100% - 76px); overflow-y: auto; }
 .hands select { width: 100%; padding: 5px 8px; }
+.own-color { display: flex; align-items: center; gap: 6px; }
+.own-color > input { flex: 1; height: 30px; padding: 2px; }
+.own-color > button { padding: 4px 8px; font-size: 12px; }
+.hands input[type="range"] { width: 100%; }
