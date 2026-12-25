@@ -56,6 +56,12 @@ export async function chooseFolder(): Promise<string | null> {
   return window.prompt("Folder path");
 }
 
+export async function choosePicture(): Promise<string | null> {
+  const extensions = ["jpg", "jpeg", "png", "webp", "bmp", "gif", "tif", "tiff"];
+  if (isTauri()) return open({ title: "Choose a background picture", filters: [{ name: "Pictures", extensions }] });
+  return window.prompt("Picture path");
+}
+
 type ShellEvent = "stop-everything" | "talk-down" | "talk-up" | "dashboard-hidden";
 
 export function onShellEvent(name: ShellEvent, run: () => void): () => void {

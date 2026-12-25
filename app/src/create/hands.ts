@@ -88,7 +88,7 @@ export function drawHands(canvas: HTMLCanvasElement, hands: Landmark[][]): void 
   if (!context) return;
   const { width, height } = canvas;
   context.clearRect(0, 0, width, height);
-  context.strokeStyle = "#22d8f5";
+  context.strokeStyle = getComputedStyle(canvas).getPropertyValue("--accent");
   context.lineWidth = 2;
   context.beginPath();
   for (const points of hands) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Composer, MessageView } from "../Chat";
 import { ConfirmButton } from "../ConfirmButton";
+import { useLook } from "../look";
 import { stateLabel } from "../Orb";
 import { useAssistant } from "../useAssistant";
 import "./create.css";
@@ -314,6 +315,11 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   }, [handsRequest, onHandsAnswered, start, stop]);
 
   useEffect(() => view.current?.setMouseTool(tool), [tool]);
+  const { look, palette } = useLook();
+  useEffect(() => {
+    const { "--night": night, "--floor": floor, "--text": marked } = palette.vars;
+    view.current?.setColors({ night: night!, floor: floor!, marked: marked!, clear: look.backdrop !== "plain" });
+  }, [palette, look.backdrop]);
   useEffect(() => view.current?.showHandles(status !== "on"), [status]);
 
   const selected = space?.objects.find((object) => object.id === space.selected);

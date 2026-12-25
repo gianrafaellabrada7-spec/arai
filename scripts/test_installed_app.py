@@ -71,6 +71,8 @@ class StandInOllama(BaseHTTPRequestHandler):
             name, arguments = "look_at_screen", {}
         elif "my camera" in question:
             name, arguments = "look_through_camera", {}
+        elif "background" in question:
+            name, arguments = "change_appearance", {"background": "#150a26"}
         elif "my note" in question:
             name, arguments = "open_file", {"path": self.note}
         call = {"function": {"name": name, "arguments": arguments}}
@@ -213,8 +215,58 @@ def second_run(playwright) -> None:
     expect(page.get_by_text("Create a folder")).to_be_visible()
     page.screenshot(path=PICTURES / "activity.png")
     print("ok: chats, memory and activity survived a restart")
+    change_look(page, pages["compact"])
     look_and_open(page, pages["compact"])
     use_voice(page, pages["compact"])
+
+
+CHOOSE_PICTURE = """async (path) => {
+  const { port, token } = await window.__TAURI_INTERNALS__.invoke("core_connection");
+  const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+  await new Promise((resolve) => (socket.onopen = resolve));
+  socket.send(JSON.stringify({ token }));
+  const method = "appearance.choose_picture";
+  socket.send(JSON.stringify({ id: 1, method, params: { path } }));
+  const answer = await new Promise((resolve) => {
+    socket.onmessage = ({ data }) => JSON.parse(data).id === 1 && resolve(JSON.parse(data));
+  });
+  socket.close();
+  return answer.error ?? "";
+}"""
+
+
+def change_look(page: Page, compact: Page) -> None:
+    navigation = page.get_by_role("navigation")
+    navigation.get_by_text("Appearance").click()
+    page.get_by_role("button", name="Violet").click()
+    page.get_by_role("button", name="Stars").click()
+    for window in (page, compact):
+        expect(window.locator("html")).to_have_css("--accent", "#b18cff")
+        expect(window.locator(".behind-stars")).to_have_count(1)
+    page.screenshot(path=PICTURES / "appearance.png")
+
+    # Windows' own file window can't be pressed from here, so this hands over what it returns.
+    photo = Path(StandInOllama.note).with_name("background.png")
+    Image.linear_gradient("L").resize((1600, 1000)).save(photo)
+    assert page.evaluate(CHOOSE_PICTURE, str(photo)) == ""
+    photo.unlink()
+    for window in (page, compact):
+        expect(window.locator(".photo")).to_have_count(1, timeout=30_000)
+    navigation.get_by_text("Chat").click()
+    page.screenshot(path=PICTURES / "picture-background.png")
+    compact.screenshot(path=PICTURES / "picture-background-compact.png")
+    navigation.get_by_text("Appearance").click()
+    page.get_by_label("Name for this look").fill("Mine")
+    page.get_by_role("button", name="Save this look").click()
+    expect(page.get_by_role("button", name="Use Mine")).to_be_visible()
+    page.get_by_role("button", name="Back to the original look").click()
+    expect(compact.locator(".photo")).to_have_count(0)
+    expect(compact.locator("html")).to_have_css("--accent", "#22d8f5")
+    print("ok: colors, a background picture and a saved look show in both windows")
+
+    ask(page, "Make the background purple")
+    expect(page.locator("html")).to_have_css("--night", "#150a26", timeout=30_000)
+    print("ok: ARAI changed its own look when asked")
 
 
 def ask(page: Page, question: str) -> None:

@@ -48,6 +48,26 @@ export interface Grant {
   label: string;
 }
 
+export interface Appearance {
+  accent: string;
+  second: string;
+  background: string;
+  backdrop: "plain" | "glow" | "grid" | "stars" | "picture";
+  /** Names the saved picture. Empty means none was chosen. */
+  picture: string;
+  picture_dim: number;
+  picture_blur: number;
+  see_through: number;
+  visual: "array" | "dots" | "wave";
+  visual_size: number;
+  corners: "square" | "soft" | "round";
+  sidebar: "left" | "right";
+  chat_width: "normal" | "wide";
+  font: "standard" | "technical" | "code" | "book";
+  text_size: number;
+  motion: boolean;
+}
+
 export interface Settings {
   brain: BrainName;
   claude_model: string;
@@ -71,6 +91,8 @@ export interface Settings {
   hand_steadiness: "steady" | "balanced" | "quick";
   hand_reach: "small" | "normal" | "wide";
   snap_cm: 0 | 1 | 5 | 10;
+  appearance: Appearance;
+  saved_looks: Record<string, Appearance>;
 }
 
 export interface VoiceStatus {
