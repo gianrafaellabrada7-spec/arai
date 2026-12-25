@@ -18,7 +18,7 @@ export function TalkButton() {
     void attempt(core.call("voice.release"));
   };
   const listening = voice.phase === "listening";
-  return (
+  const talk = (
     <button
       type="button"
       className={`talk ${listening ? "listening" : ""}`}
@@ -43,6 +43,15 @@ export function TalkButton() {
       {listening ? "Listening" : "Talk"}
     </button>
   );
+  if (!voice.conversing) return talk;
+  return (
+    <>
+      {talk}
+      <button type="button" title="End the conversation" onClick={() => void attempt(core.call("voice.end"))}>
+        End
+      </button>
+    </>
+  );
 }
 
 /** Says whether the microphone is really open, and closes it. */
@@ -53,7 +62,11 @@ export function MicrophoneStatus() {
   if (voice.mic_open) {
     return (
       <span className="mic open">
-        {voice.phase === "listening" ? "On, listening to you" : "On, waiting for “Hey ARAI”"}
+        {voice.conversing
+          ? "On, in a conversation"
+          : voice.phase === "listening"
+            ? "On, listening to you"
+            : "On, waiting for “Hey ARAI”"}
         <button onClick={() => mute(true)}>Turn off</button>
       </span>
     );

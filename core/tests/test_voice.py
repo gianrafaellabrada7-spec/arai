@@ -230,6 +230,74 @@ async def test_speaking_over_arai_stops_it(assistant, talk, events):
     assert len(assistant.brain.turns) == 1, "'stop' is an order, not a question"
 
 
+async def test_a_conversation_goes_on_until_goodbye(assistant, talk, events):
+    await assistant.update_settings({"keep_talking": True, "voice_interrupt": False})
+    talk.engines.transcriber.texts = ["tell me", "", "and then?", "Okay, goodbye ARAI."]
+    talk.press()
+    talk.release()
+    for turns in (1, 2):
+        feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+        if turns == 2:
+            # What came out empty was noise, so ARAI is still listening.
+            await until(
+                lambda: talk.phase == "listening" and not talk.engines.transcriber.texts[2:]
+            )
+            feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+        await until(lambda count=turns: len(events.named("voice.speech_end")) == count)
+        assert talk.mic_wanted and talk.phase == "speaking"
+        feed(talk, sound(SPEECH, 1))  # ARAI's own voice doesn't count as an answer.
+        talk.played(events.named("voice.speech_end")[-1]["id"])
+        await until(lambda: talk.phase == "listening")
+        feed(talk, sound(QUIET, 20))
+        assert talk.phase == "listening" and talk.conversing
+        assert talk._recording.length <= 2.2 * 16_000, "quiet must not pile up"
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+    await until(lambda: len(events.named("voice.speech_end")) == 3)
+    assert talk.engines.speaker.said[-1] == "Talk to you later."
+    talk.played(events.named("voice.speech_end")[-1]["id"])
+    await until(lambda: talk.phase == "ready")
+    assert not talk.conversing and not talk.mic_wanted
+    assert [turn.text for turn in assistant.brain.turns] == ["tell me", "and then?"]
+
+
+async def test_stop_during_a_reply_keeps_the_conversation(assistant, talk):
+    await assistant.update_settings({"keep_talking": True})
+    talk.engines.transcriber.texts = ["tell me", "stop", "stop"]
+    talk.press()
+    talk.release()
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+    await until(lambda: talk.phase == "speaking")
+    feed(talk, sound(SPEECH, 0.5), sound(QUIET, 0.9))
+    await until(lambda: len(talk.engines.transcriber.texts) == 1 and talk.phase == "listening")
+    assert talk.conversing
+    feed(talk, sound(SPEECH, 0.5), sound(QUIET, 0.9))
+    await until(lambda: talk.phase == "ready")
+    assert not talk.conversing and not talk.mic_wanted
+
+
+@pytest.mark.parametrize("end", ["quiet", "shut_off", "detach", "press", "setting", "time"])
+async def test_every_way_to_end_a_conversation_closes_the_microphone(
+    assistant, talk, events, monkeypatch, end
+):
+    await assistant.update_settings({"keep_talking": True})
+    talk.engines.transcriber.texts = [""]
+    talk.press()
+    talk.release()
+    feed(talk, sound(SPEECH, 1), sound(QUIET, 0.9))
+    await until(lambda: talk.phase == "listening")
+    assert talk.conversing
+    if end == "time":
+        monkeypatch.setattr(service, "CONVERSATION_QUIET_SECONDS", 0)
+        feed(talk, sound(QUIET, 0.1))
+        assert "ended" in events.named("notice")[-1]["text"]
+    elif end == "setting":
+        await assistant.update_settings({"keep_talking": False})
+        await until(lambda: not talk.conversing)
+    else:
+        getattr(talk, end)()
+    assert talk.phase == "ready" and not talk.conversing and not talk.mic_wanted
+
+
 async def test_stop_everything_while_listening_sends_nothing(assistant, talk):
     talk.press()
     feed(talk, sound(SPEECH, 1))

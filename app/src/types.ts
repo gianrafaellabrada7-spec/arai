@@ -59,6 +59,7 @@ export interface Settings {
   user_name: string;
   voice_enabled: boolean;
   wake_word: boolean;
+  keep_talking: boolean;
   voice_interrupt: boolean;
   voice_language: "tl" | "en";
   voice_name: string;
@@ -75,6 +76,7 @@ export interface VoiceStatus {
   total_mb: number;
   phase: "off" | "loading" | "ready" | "listening" | "transcribing" | "answering" | "speaking";
   mic_wanted: boolean;
+  conversing: boolean;
   mic_open: boolean;
   muted: boolean;
   problem: string;

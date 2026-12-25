@@ -118,6 +118,8 @@ test("the microphone is only called on when it is really open", () => {
   show({ mic_wanted: true, mic_open: true });
   screen.getByText(/On, waiting/);
   screen.getByText("Turn off");
+  show({ mic_wanted: true, mic_open: true, conversing: true, phase: "answering" });
+  screen.getByText(/On, in a conversation/);
 });
 
 test("every state moves the visual within its bounds", () => {

@@ -113,6 +113,18 @@ export function VoiceSettings({ settings, save }: { settings: Settings; save: (c
               <label className="check">
                 <input
                   type="checkbox"
+                  checked={settings.keep_talking}
+                  onChange={(e) => save({ keep_talking: e.target.checked })}
+                />
+                <span>
+                  <strong>Keep the conversation going</strong>
+                  ARAI listens again after every reply, so you press Talk only once. End it by saying “goodbye”, pressing
+                  End, or after 5 quiet minutes. Until then ARAI answers whatever it hears, other people included.
+                </span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
                   checked={settings.voice_interrupt}
                   onChange={(e) => save({ voice_interrupt: e.target.checked })}
                 />

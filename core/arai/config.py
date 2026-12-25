@@ -15,7 +15,7 @@ VOICES = (
     "am_michael", "am_fenrir", "af_heart", "af_bella",
 )  # fmt: skip
 VOICE_SETTINGS = {
-    "voice_enabled", "wake_word", "voice_interrupt", "voice_language", "voice_name",
+    "voice_enabled", "wake_word", "keep_talking", "voice_interrupt", "voice_language", "voice_name",
     "voice_speed", "microphone_id",
 }  # fmt: skip
 
@@ -43,6 +43,7 @@ class Settings(BaseModel):
     user_name: str = Field("", max_length=60)
     voice_enabled: bool = False
     wake_word: bool = False
+    keep_talking: bool = False
     voice_interrupt: bool = True
     voice_language: Literal["tl", "en"] = "tl"
     voice_name: Literal[VOICES] = "st_m2"

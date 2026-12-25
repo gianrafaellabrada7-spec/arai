@@ -30,6 +30,11 @@ way, Omnilingual understood it slightly better than Kokoro with our own Filipino
 out about the same. It has no British voice, so Kokoro's remain for those who want one. Only the
 chosen model is in memory. How natural a voice sounds is for people to judge, and wasn't measured.
 
+**An ongoing conversation keeps the microphone open until it ends.** It is off by default, starts only
+when the user talks to ARAI, and shows in the microphone status. Everything that stops ARAI also ends
+it. So do 5 quiet minutes, because an open microphone that nobody remembers would send whatever it
+hears in the room to the brain, and use up the plan.
+
 **Not chosen for now:** OmniVoice can do Filipino, Bisaya and a voice designed from a description,
 but it needs the graphics card and several more gigabytes, and its weights are for non-commercial use.
 

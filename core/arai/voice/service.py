@@ -40,6 +40,9 @@ HOLD_SECONDS = 0.4  # A shorter press means "listen until I stop talking".
 END_SILENCE_SECONDS = 0.8
 DRAFT_SILENCE_SECONDS = 0.3  # Start writing down what was said while making sure it ended.
 NOTHING_SAID_SECONDS = 6
+# An ongoing conversation ends by itself after this long without anyone talking.
+CONVERSATION_QUIET_SECONDS = 300
+SHORTEST_WORD_SECONDS = 0.2
 LONGEST_SECONDS = 120
 INTERRUPT_SECONDS = 0.35
 MIC_START_SECONDS = 8
@@ -55,6 +58,14 @@ STOP_WORDS = re.compile(
     r"\W*(?:(?:please|ok|okay|sige)\W+)?"
     r"(?:stop|cancel|never ?mind|be quiet|quiet|shut up|tama na|hinto|tigil)"
     r"(?:\W+(?:it|that|talking|now|please|na|muna|arai|array))*\W*",
+    re.IGNORECASE,
+)
+
+GOODBYE = re.compile(
+    r"\W*(?:(?:ok|okay|sige|alright|thanks|thank you|salamat)\W+)*"
+    r"(?:(?:good)?bye(?:\W*bye)?|babay|paalam|that'?s (?:all|it)|that will be all"
+    r"|end (?:the |this )?conversation|stop listening|(?:yun|iyon) lang|(?:mao|kana) ra(?: na)?)"
+    r"(?:\W+(?:for now|thanks|thank you|salamat|po|muna|arai|array))*\W*",
     re.IGNORECASE,
 )
 
@@ -96,6 +107,10 @@ class Recording:
     held: bool = False
     # Only write down what was said, for the hearing check in Settings.
     check: bool = False
+    # Part of an ongoing conversation, where the user may take their time.
+    patient: bool = False
+    # Started by talking over ARAI.
+    interrupting: bool = False
     pressed_at: float = 0.0
     parts: list[Samples] = field(default_factory=list)
     length: int = 0
@@ -113,6 +128,11 @@ class Recording:
             self.silence = 0
         else:
             self.silence += len(samples)
+
+    def forget_beginning(self) -> None:
+        """While nothing is said, keep only the last moments."""
+        while self.length - len(self.parts[0]) >= KEEP_BEFORE_SECONDS * RATE_IN:
+            self.length -= len(self.parts.pop(0))
 
 
 class Timing:
@@ -151,6 +171,9 @@ class Voice:
         self.phase = "off"
         self.problem = ""
         self.muted = False
+        # In an ongoing conversation, ARAI listens again after every reply.
+        self.conversing = False
+        self._last_exchange = 0.0
         self.mic_open = False  # What the window says is really happening.
         self.conversation_id: str | None = None
         self._engines: Engines | None = None
@@ -182,7 +205,7 @@ class Voice:
         """The only reasons for the microphone to be open."""
         if self._engines is None or self.send_audio is None:
             return False
-        if self.phase == "listening":
+        if self.phase == "listening" or self.conversing:
             return True
         if self.muted:
             return False
@@ -201,6 +224,7 @@ class Voice:
             "mic_wanted": self.mic_wanted,
             "mic_open": self.mic_open,
             "muted": self.muted,
+            "conversing": self.conversing,
             "problem": self.problem,
             "last_timing": self._last_timing,
         }
@@ -227,9 +251,22 @@ class Voice:
         return task
 
     def _rest(self) -> None:
-        """Back to waiting."""
+        """Back to waiting. This also ends an ongoing conversation."""
         self._recording = None
+        self.conversing = False
         self._set_phase("ready" if self._engines else "off")
+
+    def _start_conversation(self) -> None:
+        self.conversing = self.settings.keep_talking
+        self._last_exchange = asyncio.get_running_loop().time()
+
+    def _next_turn(self) -> None:
+        """The user's turn again in an ongoing conversation. Otherwise, back to waiting."""
+        if self.conversing and self._engines and self.send_audio:
+            self._forget_audio()
+            self._listen(Recording(patient=True))
+        else:
+            self._rest()
 
     # Getting the models
 
@@ -312,6 +349,8 @@ class Voice:
                 self._rest()
                 gc.collect()
             else:
+                if self.conversing and not self.settings.keep_talking:
+                    self.quiet()
                 if self._engines is not None:
                     voice = self.settings.voice_name
                     await asyncio.to_thread(self._engines.speaker.prepare, voice)
@@ -338,7 +377,7 @@ class Voice:
     def quiet(self) -> None:
         """Drop whatever is being said or heard right now."""
         self.hush()
-        if self._engines and self.phase != "ready":
+        if self._engines and (self.phase != "ready" or self.conversing):
             self._rest()
 
     def shut_off(self) -> None:
@@ -367,6 +406,10 @@ class Voice:
         if self._recording:
             self._finish_listening()
             return
+        if check:
+            self.conversing = False
+        else:
+            self._start_conversation()
         self._forget_audio()
         now = asyncio.get_running_loop().time()
         self._listen(Recording(held=True, pressed_at=now, check=check))
@@ -415,6 +458,7 @@ class Voice:
             return
         if self.settings.wake_word and self._engines.wake.hear(samples):
             self._interrupting = 0
+            self._start_conversation()
             self._listen_with_recent(by_wake_word=True)
         elif self.phase == "speaking" and self.settings.voice_interrupt:
             self._interrupting = self._interrupting + len(samples) if speaking else 0
@@ -423,7 +467,7 @@ class Voice:
                 self._listen_with_recent(by_wake_word=False)
 
     def _listen_with_recent(self, by_wake_word: bool) -> None:
-        recording = Recording(by_wake_word=by_wake_word)
+        recording = Recording(by_wake_word=by_wake_word, interrupting=not by_wake_word)
         for part in self._recent.take():
             recording.add(part, False)
         recording.speech = int(INTERRUPT_SECONDS * RATE_IN)
@@ -440,6 +484,12 @@ class Voice:
             self._finish_listening()
         elif recording.speech and recording.silence >= DRAFT_SILENCE_SECONDS * RATE_IN:
             self._start_draft(recording)
+        elif recording.patient and not recording.speech:
+            recording.forget_beginning()
+            quiet = asyncio.get_running_loop().time() - self._last_exchange
+            if quiet >= CONVERSATION_QUIET_SECONDS:
+                self._rest()
+                self.broadcast("notice", {"text": "The conversation ended, because it was quiet."})
         elif not recording.speech and recording.length >= NOTHING_SAID_SECONDS * RATE_IN:
             self._rest()
 
@@ -447,6 +497,9 @@ class Voice:
         recording, self._recording = self._recording, None
         if recording is None or not recording.speech:
             self._rest()
+            return
+        if recording.patient and recording.speech < SHORTEST_WORD_SECONDS * RATE_IN:
+            self._next_turn()
             return
         self._timing.start()
         self._set_phase("transcribing")
@@ -493,20 +546,34 @@ class Voice:
             heard = heard.without_name()
             if not heard.text:
                 # Only the name so far. What was said since then is in `_recent`.
-                following = Recording()
+                following = Recording(patient=self.conversing)
                 for part in self._recent.take():
                     following.add(part, False)
                 self._listen(following)
                 return
+        elif self.conversing and heard.without_name().text:
+            heard = heard.without_name()
+
+        def said(words: re.Pattern[str]) -> bool:
+            return bool(words.fullmatch(heard.text) or words.fullmatch(heard.other))
+
         if not heard.text:
-            self._rest()
-        elif STOP_WORDS.fullmatch(heard.text) or STOP_WORDS.fullmatch(heard.other):
+            self._next_turn()
+        elif said(STOP_WORDS):
+            if recording.interrupting:
+                self._next_turn()  # Only this reply should stop.
+            else:
+                self._rest()
+            await self.assistant.stop()
+        elif self.conversing and said(GOODBYE):
             self._rest()
             await self.assistant.stop()
+            self._say_only("Talk to you later.")
         else:
             await self._ask(heard)
 
     async def _ask(self, heard: Heard) -> None:
+        self._last_exchange = asyncio.get_running_loop().time()
         await self.assistant.stop()
         chat = self.conversation_id
         if chat is not None and not self.assistant.history.exists(chat):
@@ -551,9 +618,12 @@ class Voice:
             raise ValueError("Turn on voice first.")
         if self.phase != "ready":
             raise ValueError("ARAI is busy with something else.")
+        self._say_only("Hello, I'm ARAI. Kumusta?")
+
+    def _say_only(self, sentence: str) -> None:
         self._begin_speech()
-        self._say(["Hello, I'm ARAI. Kumusta?"])
         if self._sentences:
+            self._sentences.put_nowait(sentence)
             self._sentences.put_nowait(None)
 
     def _begin_speech(self) -> None:
@@ -592,8 +662,9 @@ class Voice:
                 await asyncio.wait_for(self._played.wait(), seconds + 10)
         self._sentences = None
         self._speech = None
+        self._last_exchange = asyncio.get_running_loop().time()
         if self.phase in ("speaking", "answering", "ready"):
-            self._rest()
+            self._next_turn()
 
     def played(self, speech_id: int) -> None:
         if speech_id == self._speech_id:
@@ -611,7 +682,7 @@ class Voice:
         speech.cancel()
         self.broadcast("voice.hush", {})
         if self.phase in ("speaking", "answering"):
-            self._rest()
+            self._set_phase("ready")
 
     async def close(self) -> None:
         self._cancel_setup.set()

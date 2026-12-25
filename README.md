@@ -60,6 +60,10 @@ Everything you say is turned into text on this PC. A Claude brain gets the text,
 - **Ctrl+Shift+Space** shows or hides the floating window.
 - **Ctrl+Alt+A** is push-to-talk. Hold it while you speak, or tap it and ARAI listens until you stop.
 - Say something while ARAI is talking and it stops to listen. "Stop" or "tama na" ends it.
+- To talk back and forth without pressing anything, tick **Keep the conversation going** in Settings.
+  ARAI then listens again after every reply. Say "goodbye", press **End**, or stay quiet for 5 minutes
+  to end it. "Stop" while ARAI is talking only ends that reply. The microphone stays open the whole
+  time, and ARAI answers anyone it hears.
 - **Ctrl+Shift+F12** stops whatever ARAI is doing and turns the microphone off. So does **Stop what
   ARAI is doing** in the tray menu.
 - Closing a window keeps ARAI in the tray. Choose **Quit** in the tray menu to end it.

@@ -122,6 +122,7 @@ class Server:
             "voice.remove": voice.remove,
             "voice.press": lambda check=False: voice.press(check),
             "voice.release": voice.release,
+            "voice.end": voice.quiet,
             "voice.mute": lambda on: voice.mute(on),
             "voice.preview": voice.preview,
             "voice.played": lambda id: voice.played(id),
