@@ -5,6 +5,7 @@ import asyncio
 import numpy as np
 import pytest
 
+from arai.brain.prompt import context_block
 from arai.voice import service
 from arai.voice.service import STOP_WORDS, WAKE_WORDS, Engines
 
@@ -41,7 +42,17 @@ class Transcriber:
         return self.texts.pop(0)
 
 
+class Philippine:
+    text = ""
+
+    def write_down(self, samples):
+        return self.text
+
+
 class Speaker:
+    def prepare(self, voice):
+        pass
+
     def __init__(self):
         self.said = []
 
@@ -53,7 +64,7 @@ class Speaker:
 @pytest.fixture
 async def talk(assistant, events, monkeypatch):
     voice = assistant.voice
-    engines = Engines(Detector(), Wake(), Transcriber(), Speaker())
+    engines = Engines(Detector(), Wake(), Transcriber(), Philippine(), Speaker())
     voice._load = lambda models: engines
     monkeypatch.setattr(voice.models, "ready", lambda: True)
     voice.audio = []
@@ -126,6 +137,41 @@ async def test_the_early_text_is_used_when_nothing_more_is_said(talk):
     feed(talk, sound(QUIET, 0.5))
     await until(lambda: talk.phase == "speaking")
     assert talk.assistant.brain.turns[0].text == "what time is it"
+
+
+@pytest.mark.parametrize(
+    ("whisper", "philippine", "shown", "other"),
+    [
+        ("Kamu shtaga?", "kamusta ka", "Kamu shtaga?", "kamusta ka"),
+        (
+            "Hey Array, unsa oras na?",
+            "hey array unsa nang orasa",
+            "unsa nang orasa",
+            "unsa oras na?",
+        ),
+        ("Open the file.", "open da fayl", "Open the file.", "open da fayl"),
+    ],
+)
+async def test_both_listeners_reach_the_brain(assistant, talk, whisper, philippine, shown, other):
+    await assistant.update_settings({"wake_word": True})
+    talk.engines.transcriber.texts = [whisper]
+    talk.engines.philippine.text = philippine
+    feed(talk, sound(WAKE, 0.1), sound(SPEECH, 1), sound(QUIET, 0.9))
+    await until(lambda: assistant.brain.turns)
+    turn = assistant.brain.turns[0]
+    assert (turn.text, turn.heard_also) == (shown, other)
+    assert other in context_block(turn)
+
+
+async def test_only_english_uses_one_listener(assistant, talk):
+    await assistant.update_settings({"voice_language": "en"})
+    talk.engines.transcriber.texts = ["hello"]
+    talk.engines.philippine.text = "helow"
+    talk.press()
+    feed(talk, sound(SPEECH, 1))
+    talk.press()
+    await until(lambda: assistant.brain.turns)
+    assert assistant.brain.turns[0].heard_also == ""
 
 
 async def test_holding_ignores_pauses_until_release(talk, monkeypatch):

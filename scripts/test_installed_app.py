@@ -225,10 +225,10 @@ def use_voice(page: Page, compact: Page) -> None:
     """The build server gives the browser a recording in place of a microphone."""
     page.get_by_role("navigation").get_by_text("Settings").click()
     page.get_by_role("button", name="Download voice").click()
-    page.get_by_text("Use voice").click(timeout=300_000)
+    page.get_by_text("Use voice").click(timeout=900_000)
     print("ok: the voice files were downloaded and checked")
     expect(page.get_by_text("Hold Ctrl+Alt+A")).to_be_visible()
-    expect(page.get_by_text("Off until you talk")).to_be_visible(timeout=60_000)
+    expect(page.get_by_text("Off until you talk")).to_be_visible(timeout=120_000)
     page.get_by_text("Answer to “Hey ARAI”").click()
     expect(page.get_by_text("On, waiting for")).to_be_visible(timeout=30_000)
     page.screenshot(path=PICTURES / "voice.png")

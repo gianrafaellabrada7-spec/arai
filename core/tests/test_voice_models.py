@@ -1,10 +1,11 @@
 """The real speech models, tried on ARAI's own voices.
 
-They are a 940 MB download, so these only run where ARAI_VOICE_MODELS names their folder.
+They are a 1.9 GB download, so these only run where ARAI_VOICE_MODELS names their folder.
 Made-up voices are easier to understand than a person in a real room.
 """
 
 import os
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import numpy as np
@@ -80,6 +81,23 @@ def test_speech_is_understood(engines, text, words):
     assert all(word in written.lower() for word in words), written
     if text.startswith("Hey"):
         assert WAKE_WORDS.sub("", written).lower().startswith("what is")
+
+
+@needs_models
+@pytest.mark.parametrize(
+    ("text", "heard"),
+    [
+        ("Hello, I am ARAI, and I am ready.", "hello i am array and i am ready"),
+        ("Sige, gagawin ko iyan bukas ng umaga.", "sige gagawin ko iyan bukas ng umaga"),
+        ("Unsa ang akong matabang nimo?", "unsa ang akong matabang nimo"),
+        ("Nasa 45% na ang baterya.", "nasa forty five percent na ang baterya"),
+    ],
+)
+def test_natural_voice_and_philippine_listener(engines, text, heard):
+    # Every try sounds a little different, so this allows for a few wrong letters.
+    sound = heard_by_microphone(engines.speaker.say(text, "st_m2", 1.0))
+    written = engines.philippine.write_down(sound).lower()
+    assert SequenceMatcher(None, written.replace(" ", ""), heard.replace(" ", "")).ratio() > 0.7
 
 
 @needs_models

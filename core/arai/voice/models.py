@@ -16,7 +16,8 @@ log = logging.getLogger(__name__)
 SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 WAKE = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
-SPARE_DISK_BYTES = 2_500_000_000
+PHILIPPINE = "sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-int8-2025-11-12"
+SUPERTONIC = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,12 @@ class Download:
     size: int
     # What to keep from an archive, or the file itself.
     keep: tuple[str, ...]
+    # Put before the names from an archive, where another one uses the same names.
+    prefix: str = ""
+
+    @property
+    def files(self) -> tuple[str, ...]:
+        return tuple(self.prefix + name for name in self.keep)
 
 
 DOWNLOADS = (
@@ -64,6 +71,28 @@ DOWNLOADS = (
         563_790_207,
         ("turbo-encoder.int8.onnx", "turbo-decoder.int8.onnx", "turbo-tokens.txt"),
     ),
+    Download(
+        f"{SHERPA}/asr-models/{PHILIPPINE}.tar.bz2",
+        "27c270dfe9bc1abb35fef62c396b373577ffc55a272cb039d08487c27b0ecfaa",
+        786_404_815,
+        ("model.int8.onnx", "tokens.txt"),
+        "omnilingual-",
+    ),
+    Download(
+        f"{SHERPA}/tts-models/{SUPERTONIC}.tar.bz2",
+        "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+        128_774_318,
+        (
+            "duration_predictor.int8.onnx",
+            "text_encoder.int8.onnx",
+            "vector_estimator.int8.onnx",
+            "vocoder.int8.onnx",
+            "tts.json",
+            "unicode_indexer.bin",
+            "voice.bin",
+        ),
+        "supertonic-",
+    ),
 )
 TOTAL_BYTES = sum(item.size for item in DOWNLOADS)
 
@@ -84,8 +113,21 @@ class ModelStore:
     def path(self, name: str) -> Path:
         return self.folder / name
 
+    def _missing(self) -> list[Download]:
+        return [
+            item
+            for item in self.downloads
+            if not all(self.path(name).is_file() for name in item.files)
+        ]
+
     def ready(self) -> bool:
-        return all(self.path(name).is_file() for item in self.downloads for name in item.keep)
+        return not self._missing()
+
+    def installed_bytes(self) -> int:
+        return sum(item.size for item in self.downloads) - self.missing_bytes()
+
+    def missing_bytes(self) -> int:
+        return sum(item.size for item in self._missing())
 
     def remove(self) -> None:
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -93,11 +135,13 @@ class ModelStore:
     def install(self, progress: Callable[[int], None], cancel: threading.Event) -> None:
         """Fetch what is missing, picking up where an earlier try stopped. Runs in a thread."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(self.folder).free < SPARE_DISK_BYTES:
-            raise SetupError("Voice needs about 2.5 GB of free space on this drive.")
+        # An archive and what comes out of it are on the drive together for a moment.
+        needed = 2 * self.missing_bytes()
+        if shutil.disk_usage(self.folder).free < needed:
+            raise SetupError(f"Voice needs {needed / 1e9:.1f} GB of free space on this drive.")
         done = 0
         for item in self.downloads:
-            if not all(self.path(name).is_file() for name in item.keep):
+            if not all(self.path(name).is_file() for name in item.files):
                 self._fetch(item, lambda got, before=done: progress(before + got), cancel)
             done += item.size
             progress(done)
@@ -121,7 +165,7 @@ class ModelStore:
         if name in item.keep:
             part.replace(self.path(name))
             return
-        self._unpack(part, item.keep, cancel)
+        self._unpack(part, item, cancel)
         part.unlink()
 
     def _download(
@@ -153,16 +197,17 @@ class ModelStore:
                     got += len(block)
                     progress(min(got, item.size))
 
-    def _unpack(self, archive: Path, keep: tuple[str, ...], cancel: threading.Event) -> None:
+    def _unpack(self, archive: Path, item: Download, cancel: threading.Event) -> None:
         with tarfile.open(archive, "r|bz2") as members:
             for member in members:
                 if cancel.is_set():
                     raise Cancelled
                 name = member.name.rsplit("/", 1)[-1]
-                if not member.isfile() or name not in keep or member.name.count("/") != 1:
+                if not member.isfile() or name not in item.keep or member.name.count("/") != 1:
                     continue
                 source = members.extractfile(member)
                 assert source is not None
+                name = item.prefix + name
                 unfinished = self.path(f"{name}.part")
                 with unfinished.open("wb") as file:
                     shutil.copyfileobj(source, file, 1 << 20)

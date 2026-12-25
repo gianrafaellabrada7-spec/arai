@@ -5,7 +5,20 @@ import { HearingCheck } from "./HearingCheck";
 import type { Settings } from "./types";
 import { useAssistant } from "./useAssistant";
 
-const VOICES = [
+const NATURAL = [
+  ["st_m2", "Atlas: deep and calm"],
+  ["st_m3", "Marcus: polished and sure"],
+  ["st_m5", "Elio: warm and soft"],
+  ["st_m4", "Theo: gentle and young"],
+  ["st_m1", "Dante: lively"],
+  ["st_f1", "Vera: calm and low"],
+  ["st_f5", "Lena: kind and gentle"],
+  ["st_f3", "Nora: clear, like a newsreader"],
+  ["st_f4", "Iris: crisp and confident"],
+  ["st_f2", "Mia: bright and cheerful"],
+] as const;
+
+const BRITISH_AND_AMERICAN = [
   ["bm_george", "George, British"],
   ["bm_fable", "Fable, British"],
   ["bm_lewis", "Lewis, British"],
@@ -39,7 +52,7 @@ function Download() {
     <div className="panel">
       <p>
         ARAI understands and speaks on this PC, so your voice never leaves it. This needs a one-time download of{" "}
-        {voice.total_mb} MB, and about 2 GB of memory while voice is on.
+        {voice.total_mb} MB, and about 3 GB of memory while voice is on.
       </p>
       <div className="row">
         <button className="primary" onClick={() => void attempt(core.call("voice.install"))}>
@@ -147,10 +160,19 @@ export function VoiceSettings({ settings, save }: { settings: Settings; save: (c
               <label className="field">
                 <span>ARAI's voice</span>
                 <select value={settings.voice_name} onChange={(e) => save({ voice_name: e.target.value })}>
-                  {VOICES.map(([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
+                  {(
+                    [
+                      ["More natural", NATURAL],
+                      ["British and American", BRITISH_AND_AMERICAN],
+                    ] as const
+                  ).map(([group, voices]) => (
+                    <optgroup key={group} label={group}>
+                      {voices.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>

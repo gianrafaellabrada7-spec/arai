@@ -146,7 +146,14 @@ class Assistant:
         """The reply being written now, for a window that opens halfway through."""
         return self._active
 
-    def send(self, text: str, conversation_id: str | None, *, spoken: bool = False) -> dict:
+    def send(
+        self,
+        text: str,
+        conversation_id: str | None,
+        *,
+        spoken: bool = False,
+        heard_also: str = "",
+    ) -> dict:
         text = text.strip()
         if not text:
             raise ValueError("The message is empty.")
@@ -170,6 +177,7 @@ class Assistant:
             memories=[item["text"] for item in self.memory.search(text)],
             local_time=datetime.now().astimezone().strftime("%A %d %B %Y, %H:%M (UTC%z)"),
             spoken=spoken,
+            heard_also=heard_also,
         )
         self._stopping = False
         self._turn = asyncio.create_task(self._run(turn))

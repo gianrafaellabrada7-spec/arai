@@ -17,7 +17,17 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .engines import RATE_IN, Recent, Samples, Speaker, SpeechDetector, Transcriber, WakeWord
+from .engines import (
+    RATE_IN,
+    PhilippineTranscriber,
+    Recent,
+    Samples,
+    Speaker,
+    SpeechDetector,
+    Transcriber,
+    WakeWord,
+)
+from .languages import is_bisaya
 from .models import TOTAL_BYTES, Cancelled, ModelStore, SetupError
 from .pronounce import SpeechText
 
@@ -54,11 +64,28 @@ class Engines:
     detector: SpeechDetector
     wake: WakeWord
     transcriber: Transcriber
+    philippine: PhilippineTranscriber
     speaker: Speaker
 
 
 def load_engines(models: ModelStore) -> Engines:
-    return Engines(SpeechDetector(models), WakeWord(models), Transcriber(models), Speaker(models))
+    return Engines(
+        SpeechDetector(models),
+        WakeWord(models),
+        Transcriber(models),
+        PhilippineTranscriber(models),
+        Speaker(models),
+    )
+
+
+@dataclass(frozen=True)
+class Heard:
+    text: str
+    # The other listener's version, when they differ. It goes to the brain to help it guess.
+    other: str = ""
+
+    def without_name(self) -> "Heard":
+        return Heard(WAKE_WORDS.sub("", self.text, count=1), WAKE_WORDS.sub("", self.other, 1))
 
 
 @dataclass
@@ -75,7 +102,7 @@ class Recording:
     speech: int = 0
     silence: int = 0
     # Writing it down early, and how much speech that covers.
-    draft: "asyncio.Task[str] | None" = None
+    draft: "asyncio.Task[Heard] | None" = None
     draft_speech: int = 0
 
     def add(self, samples: Samples, speaking: bool) -> None:
@@ -142,7 +169,7 @@ class Voice:
         self._tasks: set[asyncio.Task] = set()
         self._setup: asyncio.Task | None = None
         self._cancel_setup = threading.Event()
-        self._setup_bytes = 0
+        self._setup_bytes = models.installed_bytes()
 
     # What the windows see
 
@@ -238,6 +265,8 @@ class Voice:
             self.problem = "Voice setup failed. The log has the details."
         self._setup = None
         self._changed()
+        if self.settings.voice_enabled and self._engines is None and self.models.ready():
+            await self.apply_settings()
 
     def cancel_install(self) -> None:
         self._cancel_setup.set()
@@ -257,13 +286,21 @@ class Voice:
         async with self._engine_lock:
             if self.settings.voice_enabled and self._engines is None:
                 if not self.models.ready():
-                    self.problem = "The voice files are missing. Download them again."
+                    size = f"{self.models.missing_bytes() // 1_000_000} MB"
+                    self.problem = (
+                        f"This version of ARAI hears and speaks better, but needs {size} of new "
+                        "voice files. Voice is off until you download them in Settings."
+                        if self.models.installed_bytes()
+                        else "The voice files are missing. Download them again."
+                    )
                     self._changed()
                     return
                 self.problem = ""
                 self._set_phase("loading")
                 try:
-                    self._engines = await asyncio.to_thread(self._load, self.models)
+                    engines = await asyncio.to_thread(self._load, self.models)
+                    await asyncio.to_thread(engines.speaker.prepare, self.settings.voice_name)
+                    self._engines = engines
                 except Exception:
                     log.exception("Loading the voice engines failed")
                     self.problem = "Voice couldn't start. The log has the details."
@@ -275,6 +312,9 @@ class Voice:
                 self._rest()
                 gc.collect()
             else:
+                if self._engines is not None:
+                    voice = self.settings.voice_name
+                    await asyncio.to_thread(self._engines.speaker.prepare, voice)
                 self._changed()
 
     def attach(self, send_audio: Callable[[bytes], None]) -> None:
@@ -412,15 +452,22 @@ class Voice:
         self._set_phase("transcribing")
         self._start(self._understand(recording))
 
-    async def _write_down(self, recording: Recording) -> str:
+    async def _write_down(self, recording: Recording) -> Heard:
         if self._engines is None:
-            return ""
-        return await asyncio.to_thread(
-            self._engines.transcriber.write_down,
-            np.concatenate(recording.parts),
-            self.settings.voice_language,
-            recording.speech / RATE_IN,
+            return Heard("")
+        sound = np.concatenate(recording.parts)
+        language = self.settings.voice_language
+        main = asyncio.to_thread(
+            self._engines.transcriber.write_down, sound, language, recording.speech / RATE_IN
         )
+        if language == "en":
+            return Heard(await main)
+        text, other = await asyncio.gather(
+            main, asyncio.to_thread(self._engines.philippine.write_down, sound)
+        )
+        if not text:
+            return Heard("")  # Only noise, which the other listener would make words of.
+        return Heard(other, text) if is_bisaya(other) else Heard(text, other)
 
     def _start_draft(self, recording: Recording) -> None:
         """Usually the user has finished, and then the text is ready the moment that is sure."""
@@ -432,34 +479,34 @@ class Voice:
 
     async def _understand(self, recording: Recording) -> None:
         if recording.draft and recording.draft_speech == recording.speech:
-            text = await recording.draft
+            heard = await recording.draft
         else:
-            text = await self._write_down(recording)
+            heard = await self._write_down(recording)
         self._timing.mark("understand")
         if self.phase != "transcribing" or self._recording:
             return  # Stopped, or listening again, in the meantime.
         if recording.check:
             self._rest()
-            self.broadcast("voice.written", {"text": text})
+            self.broadcast("voice.written", {"text": heard.text})
             return
         if recording.by_wake_word:
-            text = WAKE_WORDS.sub("", text, count=1)
-            if not text:
+            heard = heard.without_name()
+            if not heard.text:
                 # Only the name so far. What was said since then is in `_recent`.
                 following = Recording()
                 for part in self._recent.take():
                     following.add(part, False)
                 self._listen(following)
                 return
-        if not text:
+        if not heard.text:
             self._rest()
-        elif STOP_WORDS.fullmatch(text):
+        elif STOP_WORDS.fullmatch(heard.text) or STOP_WORDS.fullmatch(heard.other):
             self._rest()
             await self.assistant.stop()
         else:
-            await self._ask(text)
+            await self._ask(heard)
 
-    async def _ask(self, text: str) -> None:
+    async def _ask(self, heard: Heard) -> None:
         await self.assistant.stop()
         chat = self.conversation_id
         if chat is not None and not self.assistant.history.exists(chat):
@@ -467,10 +514,10 @@ class Voice:
         self._begin_speech()
         self._writing = SpeechText()
         self._set_phase("answering")
-        sent = self.assistant.send(text, chat, spoken=True)
+        sent = self.assistant.send(heard.text, chat, spoken=True, heard_also=heard.other)
         self._reply_id = sent["reply_id"]
         self.conversation_id = sent["conversation_id"]
-        self.broadcast("voice.heard", {"conversation_id": self.conversation_id, "text": text})
+        self.broadcast("voice.heard", {"conversation_id": self.conversation_id, "text": heard.text})
 
     # Speaking
 

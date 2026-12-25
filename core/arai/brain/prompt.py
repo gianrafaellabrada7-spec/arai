@@ -43,6 +43,12 @@ SPOKEN = (
     "If you need to show code or a long answer, say so briefly first; it appears on screen."
 )
 
+HEARD_ALSO = (
+    'A second speech recognizer wrote down the same words as: "{}". It is better at Bisaya and '
+    "Filipino, worse at English and numbers. Work out from both what the user really said, and "
+    "answer that, in the language they used."
+)
+
 
 def system_prompt(user_name: str) -> str:
     return SYSTEM_PROMPT + (f"\nThe user goes by {user_name}.\n" if user_name else "")
@@ -52,6 +58,8 @@ def context_block(turn: Turn) -> str:
     lines = [f"Local time: {turn.local_time}"]
     if turn.spoken:
         lines.append(SPOKEN)
+    if turn.heard_also:
+        lines.append(HEARD_ALSO.format(turn.heard_also))
     if turn.memories:
         lines.append("Saved memories that may be relevant:")
         lines += [f"- {memory}" for memory in turn.memories]

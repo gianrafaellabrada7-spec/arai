@@ -6,13 +6,16 @@ Audio is mono float32: 16 kHz coming in, 24 kHz going out.
 
 import os
 import re
+import threading
 from collections import deque
 
 import numpy as np
 import sherpa_onnx
 from numpy.typing import NDArray
 
+from .languages import is_philippine
 from .models import ModelStore
+from .numbers import in_words
 from .pronounce import pronounce
 
 Samples = NDArray[np.float32]
@@ -138,6 +141,32 @@ class Transcriber:
         return text
 
 
+class PhilippineTranscriber:
+    """Speech to text for Filipino and Bisaya (Meta's Omnilingual ASR).
+
+    Whisper knows no Bisaya. This model does, but it writes no capitals, punctuation or
+    numbers, and spells English words the way they sound. So ARAI listens with both.
+    """
+
+    PART_SAMPLES = 28 * RATE_IN
+
+    def __init__(self, models: ModelStore):
+        self._recognizer = sherpa_onnx.OfflineRecognizer.from_omnilingual_asr_ctc(
+            model=os.fspath(models.path("omnilingual-model.int8.onnx")),
+            tokens=os.fspath(models.path("omnilingual-tokens.txt")),
+            num_threads=THREADS,
+        )
+
+    def write_down(self, samples: Samples) -> str:
+        texts = []
+        for part in split_at_quiet(samples, self.PART_SAMPLES):
+            stream = self._recognizer.create_stream()
+            stream.accept_waveform(RATE_IN, part)
+            self._recognizer.decode_stream(stream)
+            texts.append(stream.result.text.strip())
+        return " ".join(text for text in texts if text)
+
+
 def split_at_quiet(samples: Samples, longest: int) -> list[Samples]:
     """Cut long audio at its quietest moments, so no word is cut in half."""
     parts = []
@@ -151,28 +180,98 @@ def split_at_quiet(samples: Samples, longest: int) -> list[Samples]:
     return [*parts, samples]
 
 
-class Speaker:
-    """ARAI's voice (Kokoro 82M)."""
+class Kokoro:
+    """Kokoro 82M: British and American voices."""
 
     def __init__(self, models: ModelStore):
         import onnxruntime
-        from kokoro_onnx import Kokoro
+        from kokoro_onnx import Kokoro as Model
 
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = THREADS
         session = onnxruntime.InferenceSession(
             os.fspath(models.path("kokoro-v1.0.onnx")), options, ["CPUExecutionProvider"]
         )
-        self._kokoro = Kokoro.from_session(session, os.fspath(models.path("voices-v1.0.bin")))
+        self._model = Model.from_session(session, os.fspath(models.path("voices-v1.0.bin")))
 
     def say(self, sentence: str, voice: str, speed: float) -> Samples:
         accent = "en-gb" if voice.startswith("b") else "en-us"
-        phonemize = self._kokoro.tokenizer.phonemize
+        phonemize = self._model.tokenizer.phonemize
         sounds = pronounce(sentence, lambda text: phonemize(text, accent))
         if not sounds.strip():
             return np.zeros(0, np.float32)
-        audio, _ = self._kokoro.create(sounds, voice, speed, accent, is_phonemes=True)
+        audio, _ = self._model.create(sounds, voice, speed, accent, is_phonemes=True)
         return np.asarray(audio, np.float32)
+
+
+class Supertonic:
+    """Supertonic 3: more natural voices."""
+
+    VOICES = ("f1", "f2", "f3", "f4", "f5", "m1", "m2", "m3", "m4", "m5")
+    STEPS = 8
+
+    def __init__(self, models: ModelStore):
+        def file(name: str) -> str:
+            return os.fspath(models.path(f"supertonic-{name}"))
+
+        model = sherpa_onnx.OfflineTtsSupertonicModelConfig(
+            duration_predictor=file("duration_predictor.int8.onnx"),
+            text_encoder=file("text_encoder.int8.onnx"),
+            vector_estimator=file("vector_estimator.int8.onnx"),
+            vocoder=file("vocoder.int8.onnx"),
+            tts_json=file("tts.json"),
+            unicode_indexer=file("unicode_indexer.bin"),
+            voice_style=file("voice.bin"),
+        )
+        self._model = sherpa_onnx.OfflineTts(
+            sherpa_onnx.OfflineTtsConfig(
+                model=sherpa_onnx.OfflineTtsModelConfig(supertonic=model, num_threads=THREADS)
+            )
+        )
+
+    def say(self, sentence: str, voice: str, speed: float) -> Samples:
+        how = sherpa_onnx.GenerationConfig()
+        how.sid = self.VOICES.index(voice.removeprefix("st_"))
+        how.speed = speed
+        how.num_steps = self.STEPS
+        if is_philippine(sentence):
+            # It has no Filipino or Bisaya. Of what it has, a sister language that is spelled the
+            # same way, Indonesian, comes out clearest. Only numbers need help.
+            how.extra = {"lang": "id"}
+            sentence = in_words(sentence)
+        else:
+            how.extra = {"lang": "en"}
+        audio = self._model.generate(sentence, how)
+        return resample(np.asarray(audio.samples, np.float32), audio.sample_rate, RATE_OUT)
+
+
+def resample(samples: Samples, rate: int, wanted: int) -> Samples:
+    """Convert a whole sentence to a lower sample rate."""
+    length = len(samples) * wanted // rate
+    if not length:
+        return np.zeros(0, np.float32)
+    spectrum = np.fft.rfft(samples)[: length // 2 + 1]
+    return (np.fft.irfft(spectrum, length) * (length / len(samples))).astype(np.float32)
+
+
+class Speaker:
+    """ARAI's voice. Only the model that the chosen voice needs is in memory."""
+
+    def __init__(self, models: ModelStore):
+        self._models = models
+        self._loading = threading.Lock()
+        self._voice: Kokoro | Supertonic | None = None
+
+    def prepare(self, voice: str) -> Kokoro | Supertonic:
+        kind = Supertonic if voice.startswith("st_") else Kokoro
+        with self._loading:
+            if not isinstance(self._voice, kind):
+                self._voice = None
+                self._voice = kind(self._models)
+            return self._voice
+
+    def say(self, sentence: str, voice: str, speed: float) -> Samples:
+        return self.prepare(voice).say(re.sub(r"\bARAI\b", "Array", sentence), voice, speed)
 
 
 class Recent:

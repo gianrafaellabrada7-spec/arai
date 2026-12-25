@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 BrainName = Literal["claude_plan", "claude_api", "local"]
 VOICES = (
+    "st_m2", "st_m3", "st_m5", "st_m4", "st_m1", "st_f1", "st_f5", "st_f3", "st_f4", "st_f2",
     "bm_george", "bm_fable", "bm_lewis", "bm_daniel", "bf_emma", "bf_isabella",
     "am_michael", "am_fenrir", "af_heart", "af_bella",
 )  # fmt: skip
@@ -44,7 +45,7 @@ class Settings(BaseModel):
     wake_word: bool = False
     voice_interrupt: bool = True
     voice_language: Literal["tl", "en"] = "tl"
-    voice_name: Literal[VOICES] = "bm_george"
+    voice_name: Literal[VOICES] = "st_m2"
     voice_speed: float = Field(1.0, ge=0.7, le=1.4)
     microphone_id: str = Field("", max_length=200)
     camera_enabled: bool = False

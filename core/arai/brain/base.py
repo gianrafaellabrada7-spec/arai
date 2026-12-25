@@ -18,6 +18,8 @@ class Turn:
     local_time: str = ""
     # The user spoke, and the reply will be read aloud.
     spoken: bool = False
+    # What a second speech recognizer made of the same words.
+    heard_also: str = ""
 
 
 class BrainError(Exception):
