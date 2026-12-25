@@ -1,6 +1,6 @@
 [project]
 name = "arai-core"
-version = "0.3.1"
+version = "0.3.2"
 description = "The local service behind the ARAI desktop assistant"
 requires-python = ">=3.11"
 dependencies = [
