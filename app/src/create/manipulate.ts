@@ -3,6 +3,7 @@
  *
  *   One hand on an object      moves it
  *   Two hands, one on it       stretches it: sideways, upward, or all over when diagonal
+ *   One hand on a corner       pulls it, while corners are being edited
  *   One hand on empty space    turns the view
  *   Two hands on empty space   zooms
  */
@@ -17,6 +18,10 @@ export interface Stage {
   /** Which of the object's own sides runs most nearly along this direction on screen. */
   sideAlong(id: number, direction: Point): 0 | 1 | 2;
   preview(id: number, placement: Placement): void;
+  /** Take hold of a corner near here, if corners are being edited. */
+  takeCorner(at: Point): boolean;
+  pullCorner(to: Point): void;
+  dropCorner(): void;
   /** Width divided by height, so distances on screen come out even. */
   aspect(): number;
   turnView(across: number, down: number): void;
@@ -27,10 +32,11 @@ type Mode =
   | { kind: "idle" }
   | { kind: "move"; id: number; hand: number; from: Point; start: Placement }
   | { kind: "stretch"; id: number; hands: [number, number]; gap: number; side: 0 | 1 | 2 | null; start: Placement }
+  | { kind: "corner"; hand: number }
   | { kind: "turn"; hand: number; last: Point }
   | { kind: "zoom"; hands: [number, number]; gap: number };
 
-export type Doing = "idle" | "move" | "stretch" | "turn" | "zoom";
+export type Doing = "idle" | "corner" | "move" | "stretch" | "turn" | "zoom";
 
 const SMALLEST_GAP = 0.05;
 /** Between these angles from level, two hands stretch every side at once. */
@@ -82,7 +88,10 @@ export class Manipulator {
     const find = (id: number) => pinched.find((p) => p.id === id);
     const mode = this.mode;
     if (mode.kind === "move" && !find(mode.hand)) this.finish(mode.id);
-    else if (mode.kind === "turn" && !find(mode.hand)) this.mode = { kind: "idle" };
+    else if (mode.kind === "corner" && !find(mode.hand)) {
+      this.stage.dropCorner();
+      this.mode = { kind: "idle" };
+    } else if (mode.kind === "turn" && !find(mode.hand)) this.mode = { kind: "idle" };
     else if (mode.kind === "stretch" || mode.kind === "zoom") {
       const left = mode.hands.map(find).filter((p) => p !== undefined);
       if (left.length === 2) return;
@@ -108,7 +117,11 @@ export class Manipulator {
       if (first && first !== pointer) this.stretch(mode.id, first, pointer);
       return;
     }
-    if (mode.kind === "stretch" || mode.kind === "zoom") return;
+    if (mode.kind === "stretch" || mode.kind === "zoom" || mode.kind === "corner") return;
+    if (mode.kind === "idle" && this.stage.takeCorner(pointer)) {
+      this.mode = { kind: "corner", hand: pointer.id };
+      return;
+    }
 
     const id = this.stage.pick(pointer);
     const other = mode.kind === "turn" ? pinched.find((p) => p.id === mode.hand) : undefined;
@@ -166,6 +179,9 @@ export class Manipulator {
         this.stage.preview(mode.id, snapSize(mode.start, resized(mode.start, factor, mode.side), this.step()));
         break;
       }
+      case "corner":
+        this.stage.pullCorner(find(mode.hand));
+        break;
       case "turn": {
         const now = find(mode.hand);
         this.stage.turnView(now.x - mode.last.x, now.y - mode.last.y);

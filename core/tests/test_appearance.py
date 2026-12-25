@@ -116,3 +116,24 @@ async def test_the_look_survives_a_restart_and_older_settings_still_load(tmp_pat
     old.write_text(json.dumps({"user_name": "Gian"}))
     settings = SettingsStore(old).current
     assert settings.user_name == "Gian" and settings.appearance.accent == "#22d8f5"
+
+
+async def test_hands_and_the_3d_space_have_their_own_look(assistant):
+    call = assistant.tools.call
+    result = await call(
+        "change_appearance",
+        {"hand_color": "pink", "hand_marker": "hand", "space_background": "#201040"},
+    )
+    look = assistant.look.current
+    assert result.ok and (look.hand_color, look.hand_marker) == ("#ff7ac8", "hand")
+    # Its own colour shows at once, and the rest of the app stays as it was.
+    assert (look.space_background, look.space_backdrop) == ("#201040", "plain")
+    assert look.background == "#050a14"
+    await call("change_appearance", {"hand_color": "theme", "space_backdrop": "app"})
+    look = assistant.look.current
+    assert (look.hand_color, look.space_backdrop) == ("", "app")
+    bad = await call("change_appearance", {"hand_color": "url(x)"})
+    assert not bad.ok and "colour" in bad.text
+    assistant.look.save("Night")
+    assistant.look.change({"hand_marker": "dot"})
+    assert assistant.look.use("Night")["hand_marker"] == "hand"

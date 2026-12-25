@@ -12,49 +12,64 @@ import re
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal, TypeVar, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from ..colors import COLORS, color_code
+from .forms import (
+    FLAT,
+    MAX_PARTS,
+    Angle,
+    Form,
+    Length,
+    Part,
+    Place,
+    Vec,
+    fitted,
+    proportions,
+    read_outline,
+    turned,
+)
 
 log = logging.getLogger(__name__)
+
+Checked = TypeVar("Checked", bound=Form)
 
 MAX_OBJECTS = 200
 MAX_UNDO = 100
 GAP = 5.0  # Between a new object and the ones already there.
 TOUCHING = 0.05
 
-Shape = Literal["box", "sphere", "cylinder", "cone", "pyramid", "ring", "wedge", "tube", "dome",
-                "star", "heart"]  # fmt: skip
 Style = Literal["hologram", "solid", "wireframe", "glass", "metal", "glow"]
-SHAPES: tuple[str, ...] = get_args(Shape)
 STYLES: tuple[str, ...] = get_args(Style)
 
-Length = Annotated[float, Field(ge=0.1, le=1000, allow_inf_nan=False)]
-Place = Annotated[float, Field(ge=-2000, le=2000, allow_inf_nan=False)]
-Angle = Annotated[float, Field(ge=-36000, le=36000, allow_inf_nan=False)]
+
+def usual_size(shape: str, across: float = 20, sides: int | None = None) -> Vec:
+    """A size that suits the shape, with its longest side this long."""
+    ratios = proportions(shape, sides)
+    return tuple(round(across * ratio / max(ratios), 2) for ratio in ratios)
 
 
-def usual_size(shape: str, across: float = 20) -> tuple[float, float, float]:
-    height = {"ring": across / 5, "dome": across / 2}.get(shape, across)
-    depth = across / 4 if shape in ("star", "heart") else across
-    return (across, height, depth)
-
-
-class SpaceObject(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SpaceObject(Form):
     id: int
     name: Annotated[str, Field(min_length=1, max_length=60)]
-    shape: Shape
     position: tuple[Place, Place, Place]
     size: tuple[Length, Length, Length]
     rotation: tuple[Angle, Angle, Angle] = (0, 0, 0)  # Degrees about x, then y, then z.
     color: str = COLORS["cyan"]
     style: Style = "hologram"
+    # The parts of a model, and the size they were made for.
+    parts: Annotated[tuple[Part, ...], Field(max_length=MAX_PARTS)] = ()
+    frame: tuple[Length, Length, Length] | None = None
 
     _color = field_validator("color")(color_code)
+
+    @model_validator(mode="after")
+    def _whole(self) -> "SpaceObject":
+        if (self.shape == "model") != bool(self.parts and self.frame):
+            raise ValueError("Only a model has parts, and it needs at least one.")
+        return self
 
     @property
     def bottom(self) -> float:
@@ -65,7 +80,7 @@ class SpaceObject(BaseModel):
         width, height, depth = (f"{value:g}" for value in self.size)
         x, _, z = (f"{value:g}" for value in self.position)
         text = (
-            f"#{self.id} {self.name}: {self.style} {self.shape}, {self.color}, "
+            f"#{self.id} {self.name}: {self.style} {self.says()}, {self.color}, "
             f"width {width}, height {height}, depth {depth}, x {x}, z {z}, "
             f"bottom {round(self.bottom, 2):g}"
         )
@@ -73,8 +88,41 @@ class SpaceObject(BaseModel):
             text += ", turned " + ", ".join(f"{value:g}" for value in self.rotation)
         return text
 
+    def says(self) -> str:
+        return f"model of {len(self.parts)} parts" if self.parts else super().says()
+
+    def details(self) -> str:
+        """Everything needed to make it again, slightly different. Lengths in cm."""
+        lines = [self.describe()]
+        if self.outline:
+            across, up, forward = self.size
+            sizes = (across, forward if self.drawn == "top" else up)
+            corners = [[round(c * s, 2) for c, s in zip(p, sizes, strict=True)]
+                       for p in self.outline]  # fmt: skip
+            lines.append(f"Outline from its middle: {json.dumps(corners)}")
+        grown = [s / f for s, f in zip(self.size, self.frame, strict=True)] if self.frame else []
+        for part in self.parts:
+            # Told the way create_model takes them: from the model's middle, standing on 0.
+            x, y, z = (p * g for p, g in zip(part.position, grown, strict=True))
+            width, height, depth = (s * g for s, g in zip(part.size, grown, strict=True))
+            told = {"shape": part.shape, "width": width, "height": height, "depth": depth,
+                    "x": x, "z": z, "bottom": y - height / 2 + self.size[1] / 2}  # fmt: skip
+            told = {key: round(v, 2) if key != "shape" else v for key, v in told.items()}
+            extras = {"sides", "top", "twist", "hole", "color"}
+            told |= part.model_dump(include=extras, exclude_defaults=True)
+            turns = zip(("turn_x", "turn_y", "turn_z"), part.rotation, strict=True)
+            told |= {turn: angle for turn, angle in turns if angle}
+            if part.outline:
+                sizes = (width, depth if part.drawn == "top" else height)
+                told["outline"] = [[round(c * s, 2) for c, s in zip(p, sizes, strict=True)]
+                                   for p in part.outline]  # fmt: skip
+                told["drawn"] = part.drawn
+            lines.append(json.dumps(told))
+        return "\n".join(lines)
+
 
 CHANGEABLE = set(SpaceObject.model_fields) - {"id"}
+FORM = ("sides", "top", "twist", "hole", "outline", "drawn", "parts", "frame")
 
 
 class Space:
@@ -181,7 +229,7 @@ class Space:
     ) -> SpaceObject:
         if len(self.objects) >= MAX_OBJECTS:
             raise ValueError(f"The space is full at {MAX_OBJECTS} objects. Remove some first.")
-        size = size or usual_size(shape)
+        size = size or usual_size(shape, sides=look.get("sides"))
         # Ids are never reused while undo could bring the old object back.
         used = [i for past in (self.objects, *self._undo, *self._redo) for i in past]
         # Without a place, line it up to the right of everything, or start in the middle.
@@ -217,6 +265,7 @@ class Space:
             rotation=old.rotation,
             color=old.color,
             style=old.style,
+            **{key: getattr(old, key) for key in FORM},
         )
 
     def _free_name(self, wanted: str) -> str:
@@ -229,19 +278,59 @@ class Space:
             number += 1
         return name
 
-    def update(self, object_id: int, changes: dict, by: str = "user") -> SpaceObject:
+    def changed(self, object_id: int, changes: dict) -> SpaceObject:
+        """What an object would become. Nothing is kept yet."""
         if unknown := set(changes) - CHANGEABLE:
             raise ValueError(f"These can't be changed: {', '.join(sorted(unknown))}.")
         old = self.get(object_id)
-        new = validated(**{**old.model_dump(), **changes})
+        kept = old.model_dump()
+        if changes.get("shape", old.shape) != old.shape:
+            # Another shape starts over. Flat ones keep how they were tapered and twisted.
+            kept |= {"sides": None, "outline": (), "hole": 0, "parts": (), "frame": None}
+            if not {old.shape, changes["shape"]} <= FLAT:
+                kept |= {"top": 1, "twist": 0}
+        elif changes.get("sides") is not None:
+            if old.shape == "model":
+                raise ValueError("A model has no sides to count. Change its shape first.")
+        new = validated(**{**kept, **changes})
+        if "size" not in changes and (new.shape, new.sides) != (old.shape, old.sides):
+            changes = {**changes, "size": _suited(old, new)}
+            new = new.model_copy(update={"size": changes["size"]})
         # Something standing on the floor keeps standing on it when it grows.
         on_floor = abs(old.bottom) < TOUCHING and not (old.rotation[0] or old.rotation[2])
         if "size" in changes and "position" not in changes and on_floor:
             x, _, z = new.position
             new = new.model_copy(update={"position": (x, new.size[1] / 2, z)})
-        if new != old:
+        return new
+
+    def update(self, object_id: int, changes: dict, by: str = "user") -> SpaceObject:
+        new = self.changed(object_id, changes)
+        if new != self.get(object_id):
             self._replace({**self.objects, object_id: new}, object_id, by)
         return new
+
+    def reshape(
+        self, object_id: int, outline: object, drawn: str = "front", smooth: bool = False,
+        by: str = "user", **changes: object,
+    ) -> SpaceObject:  # fmt: skip
+        """Give it an outline of its own, in cm from its middle. The rest of it stays put."""
+        old = self.get(object_id)
+        middle, (wide, high), corners = fitted(read_outline(outline, drawn, smooth), drawn)
+        width, height, depth = old.size
+        if drawn == "spin":
+            size, offset = (wide, high, wide * depth / width), (0, middle[1], 0)
+        elif drawn == "top":
+            size, offset = (wide, height, high), (middle[0], 0, -middle[1])
+        else:
+            size, offset = (wide, high, depth), (*middle, 0)
+        size = tuple(round(side, 2) for side in size)
+        moved = turned(offset, old.rotation)
+        position = tuple(p + m for p, m in zip(old.position, moved, strict=True))
+        made = {"shape": "custom", "outline": corners, "drawn": drawn, "sides": None,
+                "size": size, "position": position}  # fmt: skip
+        if drawn == "spin":
+            made |= {"hole": 0, "twist": 0}
+        return self.update(object_id, {**made, **changes}, by)
 
     def remove(self, object_id: int, by: str = "user") -> SpaceObject:
         item = self.get(object_id)
@@ -283,11 +372,29 @@ class Space:
         self.on_change(self.state(by))
 
 
+def _suited(old: SpaceObject, new: SpaceObject) -> Vec:
+    """The size after its shape changed: as wide as before, and stretched as much as before."""
+    before, after = (proportions(item.shape, item.sides) for item in (old, new))
+    width = old.size[0]
+    if new.shape == old.shape or {old.shape, new.shape} <= {"box", "prism", "pyramid", "cylinder"}:
+        ratios = (after[i] / after[0] / (before[i] / before[0]) for i in range(3))
+        return tuple(
+            min(1000, max(0.1, round(side * ratio, 2)))
+            for side, ratio in zip(old.size, ratios, strict=True)
+        )
+    return tuple(min(1000, max(0.1, round(width * ratio / after[0], 2))) for ratio in after)
+
+
 def validated(**fields: object) -> SpaceObject:
+    return checked(SpaceObject, **fields)
+
+
+def checked(kind: type[Checked], **fields: object) -> Checked:
     """A checked object, with a problem explained in words instead of Pydantic's report."""
     try:
-        return SpaceObject.model_validate(fields)
+        return kind.model_validate(fields)
     except ValidationError as error:
         problem = error.errors()[0]
-        where = str(problem["loc"][0])
-        raise ValueError(f"{where}: {problem['msg'].removeprefix('Value error, ')}") from None
+        words = problem["msg"].removeprefix("Value error, ")
+        where = ".".join(str(step) for step in problem["loc"])
+        raise ValueError(f"{where}: {words}" if where else words) from None

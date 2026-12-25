@@ -117,6 +117,21 @@ The mouse works too: click an object and drag its handles, or type exact sizes. 
 as you go. You can also change an object's look (hologram, solid,
 wireframe, glass, metal or glow), place and turn it exactly, and duplicate it.
 
+**Make your own shapes.** There are 27 ready shapes, from boxes to gears, springs and moons. With an
+object selected, **Shape** on the right changes:
+
+| Setting | For example |
+|---|---|
+| Sides | 6 turns a square into a hexagon. For stars, gears and stairs it counts points, teeth and steps |
+| Top % | 50 makes the top half as wide, 0 makes a point |
+| Twist and hole | Twisted columns, nuts and washers |
+| **Edit corners** | Pull a dot with the mouse, or pinch it, to move that corner. Pull a small dot to add a corner. Drop a corner on the next one to remove it. On round shapes this changes the outline that is spun, so a cylinder can become a vase |
+
+**Ask for anything else.** "Make a rocket with red fins", "look up what the Eiffel Tower looks like and
+build it". ARAI draws outlines and puts parts together, up to 60 in one object, which then moves and
+stretches as one. With Claude as the brain it can search the web first. It reads descriptions and
+measurements there, not pictures, so detailed things come out simplified.
+
 **Hand settings** on the same page, or asking ARAI, changes how hand control feels:
 
 | If | Change |
@@ -126,7 +141,12 @@ wireframe, glass, metal or glow), place and turn it exactly, and duplicate it.
 | Your arms get tired, or small moves are hard | **Hand movement** to Small, or to Wide |
 | You want even sizes and places | **Snap to** 1, 5 or 10 cm |
 
-Limits for now: there are eleven shapes, hands can't turn an object (ask ARAI or use the mouse), and
+**Hand look** and **Space look**, in the same place, change the colors: one for each hand, the marker's
+shape and size (or your whole hand drawn in the space), and the 3D space's own background and floor.
+You can ask for these too: "make my hands pink", "put stars behind the 3D space". They are saved with
+your looks on the Appearance page.
+
+Limits for now: single parts of a model can't be edited by hand (ask ARAI), hands can't turn an object (ask ARAI or use the mouse), and
 hands far from the camera may be missed. Hands are found on this PC, and the camera picture isn't sent
 anywhere for this.
 

@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Composer, MessageView } from "../Chat";
 import { ConfirmButton } from "../ConfirmButton";
 import { useLook } from "../look";
 import { stateLabel } from "../Orb";
 import { useAssistant } from "../useAssistant";
 import "./create.css";
-import { type Pointer, USUAL_FEEL } from "./gestures";
+import { hasCorners } from "./corners";
+import { type Landmark, type Pointer, USUAL_FEEL } from "./gestures";
 import { HandSettings } from "./HandSettings";
+import { handColors, spaceColors } from "./looks";
+import { LookSettings } from "./LookSettings";
 import { type Doing, Manipulator, snapPosition, snapSize } from "./manipulate";
 import {
   LARGEST,
@@ -27,6 +30,10 @@ import { type MouseTool, SpaceView } from "./view";
 const TOOLS: Record<MouseTool, string> = { translate: "Move", scale: "Stretch", rotate: "Turn" };
 const SIDES = ["Width", "Height", "Depth"] as const;
 const PLACES = ["Across", "Up", "Forward"] as const;
+/** What the sides of a shape are called, where they aren't sides. */
+const COUNTED: Partial<Record<Shape, string>> = { star: "Points", gear: "Teeth", stairs: "Steps" };
+/** Shapes that a hole can go through, and that show it when they are twisted. */
+const FLAT = new Set<Shape>(["box", "prism", "wedge", "arch", "stairs", ...MORE_SHAPES.Flat, "custom"]);
 const TURNS = ["Tip", "Spin", "Roll"] as const;
 /** How long to look for hands before saying that none can be seen. */
 const UNSEEN_MS = 3000;
@@ -35,6 +42,7 @@ const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1);
 const DOING: Record<Doing, string> = {
   idle: "Pinch an object, or close your fist on it, to take hold",
   move: "Moving. Pinch with your other hand to stretch",
+  corner: "Pulling a corner",
   stretch: "Stretching",
   turn: "Turning the view",
   zoom: "Zooming",
@@ -80,8 +88,116 @@ function Measure({ label, value, onChange, least = SMALLEST, most = LARGEST }: {
   );
 }
 
-function Inspector({ object, change, duplicate, remove }: {
+function ShapeOptions() {
+  return (
+    <>
+      <optgroup label="Common">
+        {SHAPES.map((shape) => (
+          <option key={shape} value={shape}>
+            {capital(shape)}
+          </option>
+        ))}
+      </optgroup>
+      <MoreShapes />
+    </>
+  );
+}
+
+function MoreShapes() {
+  return Object.entries(MORE_SHAPES).map(([kind, shapes]) => (
+    <optgroup key={kind} label={kind}>
+      {shapes.map((shape) => (
+        <option key={shape} value={shape}>
+          {shape === "prism" ? "Hexagon" : capital(shape)}
+        </option>
+      ))}
+    </optgroup>
+  ));
+}
+
+export interface CornerEditing {
+  on: boolean;
+  /** Whether a corner was touched, so it could be removed. */
+  chosen: boolean;
+  toggle: () => void;
+  remove: () => void;
+}
+
+/** Turn it into another shape, or change how this one is made. */
+function Reshape({ object, change, corners }: {
   object: SpaceObject;
+  change: (changes: Partial<SpaceObject>) => void;
+  corners: CornerEditing;
+}) {
+  const { shape, sides, top, twist, hole, drawn } = object;
+  const count = shape === "box" ? 4 : sides;
+  const pointed = shape === "pyramid" || shape === "cone";
+  const flat = FLAT.has(shape) && !(shape === "custom" && drawn === "spin");
+  if (shape === "model") return <p>Built from {object.parts.length} parts. Ask ARAI to change one of them.</p>;
+  return (
+    <details open>
+      <summary>Shape</summary>
+      <label className="field">
+        Kind
+        <select
+          aria-label="Kind"
+          value={shape}
+          onChange={(event) => change({ shape: event.target.value as Shape })}
+        >
+          {shape === "custom" && <option value="custom">Your own</option>}
+          <ShapeOptions />
+        </select>
+      </label>
+      <div className="sides">
+        {count !== null && (
+          <Measure
+            label={COUNTED[shape] ?? "Sides"}
+            value={count}
+            least={shape === "stairs" ? 2 : 3}
+            most={32}
+            onChange={(value) => change({ sides: Math.round(value) })}
+          />
+        )}
+        <Measure
+          label="Top %"
+          value={pointed ? 0 : Math.round(top * 100)}
+          least={0}
+          most={100}
+          onChange={(value) => change({ top: value / 100 })}
+        />
+        {(flat || shape === "pyramid") && (
+          <Measure label="Twist °" value={twist} least={-1080} most={1080} onChange={(value) => change({ twist: value })} />
+        )}
+        {flat && (
+          <Measure
+            label="Hole %"
+            value={Math.round(hole * 100)}
+            least={0}
+            most={95}
+            onChange={(value) => change({ hole: value / 100 })}
+          />
+        )}
+      </div>
+      {hasCorners(object) && (
+        <div className="row">
+          <button aria-pressed={corners.on} onClick={corners.toggle}>
+            {corners.on ? "Done" : "Edit corners"}
+          </button>
+          {corners.on && (
+            <button disabled={!corners.chosen} onClick={corners.remove}>
+              Remove corner
+            </button>
+          )}
+        </div>
+      )}
+      {corners.on && <p>Pull a dot to move that corner. Pull a small dot to add one.</p>}
+    </details>
+  );
+}
+
+function Inspector({ object, change, duplicate, remove, corners }: {
+  object: SpaceObject;
+  corners: CornerEditing;
   change: (changes: Partial<SpaceObject>) => void;
   duplicate: () => void;
   remove: () => void;
@@ -129,6 +245,7 @@ function Inspector({ object, change, duplicate, remove }: {
           />
         ))}
       </div>
+      <Reshape object={object} change={change} corners={corners} />
       <label className="field">
         Look
         <select value={object.style} onChange={(event) => change({ style: event.target.value as SpaceObject["style"] })}>
@@ -197,6 +314,8 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   const [space, setSpace] = useState<SpaceState | null>(null);
   const [tool, setTool] = useState<MouseTool>("translate");
   const [doing, setDoing] = useState<Doing>("idle");
+  const [editing, setEditing] = useState(false);
+  const [corner, setCorner] = useState(false);
   const [failure, setFailure] = useState("");
   const [unseen, setUnseen] = useState(false);
   const lastSeen = useRef(0);
@@ -204,6 +323,7 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   const video = useRef<HTMLVideoElement>(null);
   const drawing = useRef<HTMLCanvasElement>(null);
   const cursors = useRef<HTMLDivElement>(null);
+  const bigHands = useRef<HTMLCanvasElement>(null);
   const readout = useRef<HTMLParagraphElement>(null);
   const view = useRef<SpaceView | null>(null);
   const hands = useRef<Manipulator | null>(null);
@@ -234,6 +354,11 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
           const name = latest.current?.objects.find((object) => object.id === id)?.name ?? "";
           if (readout.current) readout.current.textContent = `${name}  ${tidy(size).join(" × ")} cm`;
         },
+        onReshaped: async (id, outline, drawn) => {
+          await run("create.reshape", { id, outline, drawn });
+          show(); // Whatever Core settled on, also when the outline was refused.
+        },
+        onCorner: (index) => setCorner(index !== null),
         onMoved: (id, before, after) => {
           // The mouse handles move freely, and settle on whole steps when let go.
           const { position, size } = placementChanges(before, after);
@@ -280,7 +405,13 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
     };
   }, [core, attempt, run]);
 
-  const follow = useCallback((pointers: Pointer[]) => {
+  const { look, palette, change: changeLook } = useLook();
+  const paint = useRef({ colors: ["", ""] as [string, string], look });
+  paint.current = { colors: handColors(look, palette), look };
+  const firstColor = useRef("");
+  firstColor.current = paint.current.colors[0];
+
+  const follow = useCallback((pointers: Pointer[], found: Landmark[][], drawer: typeof import("./hands") | null) => {
     const manipulator = hands.current;
     if (!manipulator || !view.current) return;
     if (pointers.length === 0) manipulator.release();
@@ -291,6 +422,9 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
     const free = manipulator.doing === "idle" ? pointers[0] : undefined;
     view.current.hover(free ? view.current.pick(free) : null);
     const marks = cursors.current?.children ?? [];
+    // The hand seen first keeps the first color, whatever order they are found in.
+    const oldest = Math.min(...pointers.map((pointer) => pointer.id));
+    const colorOf = (pointer: Pointer) => paint.current.colors[pointer.id === oldest ? 0 : 1];
     for (let i = 0; i < marks.length; i++) {
       const mark = marks[i] as HTMLElement;
       const pointer = pointers[i];
@@ -299,9 +433,17 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
       mark.style.left = `${pointer.x * 100}%`;
       mark.style.top = `${pointer.y * 100}%`;
       mark.classList.toggle("pinching", pointer.pinching);
+      mark.style.color = colorOf(pointer);
     }
+    const sheet = bigHands.current;
+    if (!sheet) return;
+    const { hand_marker, hand_size } = paint.current.look;
+    const shown = hand_marker === "hand" ? found : [];
+    const picture = video.current;
+    if (drawer) drawer.drawBigHands(sheet, pointers, shown, colorOf, hand_size, (picture?.videoWidth || 16) / (picture?.videoHeight || 9));
+    else sheet.getContext("2d")?.clearRect(0, 0, sheet.width, sheet.height);
   }, []);
-  const { status, problem, start, stop } = useHands(video, drawing, follow, feel);
+  const { status, problem, start, stop } = useHands(video, drawing, follow, feel, firstColor);
   useEffect(() => {
     lastSeen.current = performance.now();
     setUnseen(false);
@@ -315,35 +457,39 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   }, [handsRequest, onHandsAnswered, start, stop]);
 
   useEffect(() => view.current?.setMouseTool(tool), [tool]);
-  const { look, palette } = useLook();
-  useEffect(() => {
-    const { "--night": night, "--floor": floor, "--text": marked } = palette.vars;
-    view.current?.setColors({ night: night!, floor: floor!, marked: marked!, clear: look.backdrop !== "plain" });
-  }, [palette, look.backdrop]);
+  const colors = useMemo(() => spaceColors(look, palette), [look, palette]);
+  useEffect(() => view.current?.setColors(colors), [colors]);
   useEffect(() => view.current?.showHandles(status !== "on"), [status]);
 
   const selected = space?.objects.find((object) => object.id === space.selected);
   const selectedId = selected?.id;
+  useEffect(() => setEditing(false), [selectedId]);
+  useEffect(() => view.current?.editCorners(editing && selectedId !== undefined ? selectedId : null), [editing, selectedId]);
+  const snap = overview?.settings.snap_cm ?? 0;
+  useEffect(() => view.current?.setStep(snap), [snap]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement).closest?.("input, textarea, select")) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey && key === "z") void run(event.shiftKey ? "create.redo" : "create.undo");
       else if (event.ctrlKey && key === "y") void run("create.redo");
+      else if (key === "escape" && editing) setEditing(false);
+      else if (key === "delete" && editing) view.current?.removeCorner();
       else if (key === "delete" && selectedId !== undefined) void run("create.remove", { id: selectedId });
       else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [run, selectedId]);
+  }, [run, selectedId, editing]);
 
   const reply = messages.at(-1);
   return (
     <div className="create">
-      <div className="space">
+      <div className="space" style={{ "--on-space": colors.marked, "--hand-size": look.hand_size } as CSSProperties}>
         <canvas ref={canvas} aria-label="3D space" />
-        <div className="cursors" ref={cursors} aria-hidden="true">
+        <canvas ref={bigHands} className="big-hands" aria-hidden="true" />
+        <div className="cursors" data-marker={look.hand_marker} ref={cursors} aria-hidden="true">
           <i hidden />
           <i hidden />
         </div>
@@ -369,11 +515,7 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
               <option value="" hidden>
                 More
               </option>
-              {MORE_SHAPES.map((shape) => (
-                <option key={shape} value={shape}>
-                  {capital(shape)}
-                </option>
-              ))}
+              <MoreShapes />
             </select>
           </div>
           <div className="group" role="group" aria-label="What dragging the handles does">
@@ -404,6 +546,12 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
             change={(changes) => void run("create.update", { id: selected.id, changes })}
             duplicate={() => void run("create.duplicate", { id: selected.id })}
             remove={() => void run("create.remove", { id: selected.id })}
+            corners={{
+              on: editing,
+              chosen: corner,
+              toggle: () => setEditing(!editing),
+              remove: () => view.current?.removeCorner(),
+            }}
           />
         )}
 
@@ -435,10 +583,13 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
           )}
           {problem && <p className="problem">{problem}</p>}
           {overview && status !== "starting" && (
-            <HandSettings
-              settings={overview.settings}
-              save={(changes) => void run("settings.update", { changes })}
-            />
+            <>
+              <HandSettings
+                settings={overview.settings}
+                save={(changes) => void run("settings.update", { changes })}
+              />
+              <LookSettings look={look} palette={palette} change={changeLook} />
+            </>
           )}
           {status === "off" ? (
             <button className="primary" disabled={!connected || Boolean(failure)} onClick={() => void start()}>

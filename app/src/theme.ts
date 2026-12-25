@@ -20,6 +20,14 @@ export const ORIGINAL: Appearance = {
   font: "standard",
   text_size: 1,
   motion: true,
+  hand_color: "",
+  hand_color_2: "",
+  hand_marker: "ring",
+  hand_size: 1,
+  space_backdrop: "app",
+  space_background: "",
+  space_floor: "grid",
+  space_floor_color: "",
 };
 
 const ROUNDNESS: Record<Appearance["corners"], string> = { square: "0", soft: "1", round: "2" };

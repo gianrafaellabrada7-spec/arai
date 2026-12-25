@@ -66,6 +66,15 @@ export interface Appearance {
   font: "standard" | "technical" | "code" | "book";
   text_size: number;
   motion: boolean;
+  /** Colors below may be empty, to follow the theme. */
+  hand_color: string;
+  hand_color_2: string;
+  hand_marker: "ring" | "dot" | "cross" | "hand";
+  hand_size: number;
+  space_backdrop: "app" | "plain" | "fade" | "stars";
+  space_background: string;
+  space_floor: "grid" | "dots" | "solid" | "none";
+  space_floor_color: string;
 }
 
 export interface Settings {

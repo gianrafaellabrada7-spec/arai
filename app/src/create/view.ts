@@ -4,7 +4,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Stage } from "./manipulate";
-import { clampSize, type Placement, type Point, type Shape, type SpaceObject, type Style, type Vec3 } from "./types";
+import { CornerEditor } from "./corners";
+import { look3D, lookKey, model3D } from "./geometry";
+import { clampSize, type Drawn, type Form, type Placement, type Point, type SpaceObject, type Style, type Vec3 } from "./types";
 
 export type MouseTool = "translate" | "scale" | "rotate";
 
@@ -12,9 +14,12 @@ const HOME = new THREE.Vector3(55, 45, 90);
 const RAD = Math.PI / 180;
 /** A pinch this close beside an object still takes it, as a share of the view's height. */
 const FORGIVING = 0.045;
+/** How close to a corner takes hold of it, in the same measure. */
+const CLOSE_HAND = 0.07;
+const CLOSE_MOUSE = 0.022;
 
 /** A floor in 10 cm squares. Short lines, because drivers clip very long ones unevenly. */
-function floor(): THREE.LineSegments {
+function gridFloor(): THREE.LineSegments {
   const [half, step] = [300, 10];
   const points: number[] = [];
   for (let line = -half; line <= half; line += step) {
@@ -29,25 +34,6 @@ function floor(): THREE.LineSegments {
   return lines;
 }
 
-/** Fit a shape into the unit box, so its size is its size in centimetres. */
-function unit(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
-  geometry.computeBoundingBox();
-  const { min, max } = geometry.boundingBox!;
-  const size = max.clone().sub(min);
-  return geometry
-    .translate(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2)
-    .scale(1 / size.x, 1 / size.y, 1 / size.z);
-}
-
-function cutOut(outline: THREE.Shape): THREE.BufferGeometry {
-  return unit(new THREE.ExtrudeGeometry(outline, { depth: 1, bevelEnabled: false, curveSegments: 24 }));
-}
-
-/** Spin a profile, given as distances from the middle and heights, around the upright axis. */
-function spun(profile: [number, number][]): THREE.BufferGeometry {
-  return unit(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 48));
-}
-
 export interface SpaceColors {
   night: string;
   floor: string;
@@ -55,56 +41,63 @@ export interface SpaceColors {
   marked: string;
   /** Whether what is behind the canvas should show. */
   clear: boolean;
+  backdrop: "plain" | "fade" | "stars";
+  ground: "grid" | "dots" | "solid" | "none";
 }
 
-function geometryFor(shape: Shape): THREE.BufferGeometry {
-  switch (shape) {
-    case "box":
-      return new THREE.BoxGeometry(1, 1, 1);
-    case "sphere":
-      return new THREE.SphereGeometry(0.5, 40, 24);
-    case "cylinder":
-      return new THREE.CylinderGeometry(0.5, 0.5, 1, 48);
-    case "cone":
-      return new THREE.ConeGeometry(0.5, 1, 48);
-    case "pyramid": {
-      // Four sides, turned and widened so its square base fills the unit box.
-      const geometry = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
-      return geometry.rotateY(Math.PI / 4);
-    }
-    case "ring": {
-      const geometry = new THREE.TorusGeometry(0.4, 0.1, 20, 64);
-      return geometry.rotateX(Math.PI / 2).scale(1, 5, 1);
-    }
-    case "wedge":
-      return cutOut(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(0, 1)]));
-    case "tube":
-      return spun([[0.35, 0], [0.5, 0], [0.5, 1], [0.35, 1], [0.35, 0]]);
-    case "dome": {
-      const curve = Array.from({ length: 17 }, (_, i): [number, number] => {
-        const angle = (i / 16) * (Math.PI / 2);
-        return [Math.cos(angle), Math.sin(angle)];
-      });
-      return spun([[0, 0], ...curve]);
-    }
-    case "star": {
-      const points = Array.from({ length: 10 }, (_, i) => {
-        const angle = Math.PI / 2 + (i * Math.PI) / 5;
-        const far = i % 2 ? 0.42 : 1;
-        return new THREE.Vector2(Math.cos(angle) * far, Math.sin(angle) * far);
-      });
-      return cutOut(new THREE.Shape(points));
-    }
-    case "heart": {
-      const outline = new THREE.Shape();
-      outline.moveTo(0, -1);
-      outline.bezierCurveTo(-0.5, -0.55, -1.1, -0.1, -1.1, 0.4);
-      outline.bezierCurveTo(-1.1, 1.05, -0.25, 1.15, 0, 0.55);
-      outline.bezierCurveTo(0.25, 1.15, 1.1, 1.05, 1.1, 0.4);
-      outline.bezierCurveTo(1.1, -0.1, 0.5, -0.55, 0, -1);
-      return cutOut(outline);
-    }
-  }
+/** A picture that goes from the background color at the top to the floor's at the bottom. */
+function fading(top: string, bottom: string): THREE.Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 512;
+  const context = canvas.getContext("2d")!;
+  const colors = context.createLinearGradient(0, 0, 0, 512);
+  colors.addColorStop(0.15, top);
+  colors.addColorStop(1, bottom);
+  context.fillStyle = colors;
+  context.fillRect(0, 0, 4, 512);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Points all around, too far away to reach. */
+function starfield(): THREE.Points {
+  const places: number[] = [];
+  const at = new THREE.Vector3();
+  for (let i = 0; i < 1600; i++) places.push(...at.randomDirection().multiplyScalar(9000).toArray());
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(places, 3));
+  const look = new THREE.PointsMaterial({ size: 1.8, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 });
+  const stars = new THREE.Points(geometry, look);
+  stars.frustumCulled = false;
+  return stars;
+}
+
+/** The other floors: a dot at every crossing, or one even surface. */
+function dottedFloor(): THREE.Points {
+  const places: number[] = [];
+  for (let x = -300; x <= 300; x += 10) for (let z = -300; z <= 300; z += 10) places.push(x, 0, z);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(places, 3));
+  const dots = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 1.1 }));
+  dots.position.y = -0.05;
+  return dots;
+}
+
+function solidFloor(): THREE.Mesh {
+  const geometry = new THREE.CircleGeometry(600, 64).rotateX(-Math.PI / 2);
+  const surface = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  surface.position.y = -0.1;
+  return surface;
+}
+
+type Shown = THREE.Object3D & { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] };
+
+function discard(object: Shown): void {
+  object.removeFromParent();
+  object.geometry.dispose();
+  (object.material as THREE.Material).dispose();
 }
 
 interface Finish {
@@ -130,19 +123,40 @@ class Item {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private edges: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
 
+  private key: string;
+
   constructor(public data: SpaceObject) {
-    const geometry = geometryFor(data.shape);
-    this.mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.1 }));
+    this.key = lookKey(data);
+    const { surface, lines } = data.parts.length ? model3D(data) : look3D(data);
+    const vertexColors = data.parts.length > 0;
+    const material = new THREE.MeshStandardMaterial({ vertexColors, side: THREE.DoubleSide });
+    // The glow of a part has the color of that part too.
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        "#include <color_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance *= vColor.rgb;\n#endif",
+      );
+    };
+    this.mesh = new THREE.Mesh(surface, material);
     this.mesh.userData.id = data.id;
-    // Round shapes would have hardly any edges at the usual angle.
-    const angle = data.shape === "sphere" || data.shape === "ring" ? 5 : 20;
-    const lines =
-      data.shape === "sphere"
-        ? new THREE.WireframeGeometry(new THREE.SphereGeometry(0.5, 16, 10))
-        : new THREE.EdgesGeometry(geometry, angle);
-    this.edges = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ transparent: true }));
+    this.edges = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ transparent: true, vertexColors }));
     this.edges.raycast = () => {};
     this.mesh.add(this.edges);
+  }
+
+  /** Whether it already looks like this, apart from its size and finish. */
+  matches(data: SpaceObject | undefined): boolean {
+    return data !== undefined && lookKey(data) === this.key;
+  }
+
+  /** Show other corners for now, while one is being pulled. */
+  tryOn(form: Form): void {
+    const { surface, lines } = look3D(form);
+    this.mesh.geometry.dispose();
+    this.edges.geometry.dispose();
+    this.mesh.geometry = surface;
+    this.edges.geometry = lines;
+    this.key = "";
   }
 
   place({ position, size, rotation }: Placement): void {
@@ -162,7 +176,9 @@ class Item {
   }
 
   look(marked: boolean, markedColor: string, room: () => THREE.Texture): void {
-    const { color, style } = this.data;
+    const { style } = this.data;
+    // The parts of a model carry their colors themselves.
+    const color = this.data.parts.length ? "#ffffff" : this.data.color;
     const { material } = this.mesh;
     const finish = FINISHES[style];
     const clear = finish.opacity < 1;
@@ -177,7 +193,6 @@ class Item {
     material.envMap = around;
     material.transparent = clear;
     material.depthWrite = !clear;
-    material.side = clear || this.data.shape === "tube" ? THREE.DoubleSide : THREE.FrontSide;
     this.edges.material.color.set(marked ? markedColor : color);
     this.edges.material.opacity = marked ? 0.9 : finish.edges;
     this.edges.visible = this.edges.material.opacity > 0;
@@ -197,12 +212,18 @@ export interface ViewEvents {
   /** While something moves, before it is let go. */
   onPreview: (id: number, placement: Placement) => void;
   onMoved: (id: number, before: Placement, after: Placement) => void;
+  /** Corners were changed by hand or mouse. They are in cm from the object's middle. */
+  onReshaped: (id: number, outline: [number, number][], drawn: Drawn) => void;
+  onCorner: (index: number | null) => void;
 }
 
 export class SpaceView implements Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private ground = floor();
+  private ground: Shown | null = null;
+  private groundKind: SpaceColors["ground"] = "none";
+  private stars: THREE.Points | null = null;
+  private fade: THREE.Texture | null = null;
   private marked = "#ffffff";
   private camera = new THREE.PerspectiveCamera(42, 1, 0.5, 20_000);
   private orbit: OrbitControls;
@@ -217,6 +238,8 @@ export class SpaceView implements Stage {
   private surroundings: THREE.WebGLRenderTarget | null = null;
   private resizing: ResizeObserver;
   private stopListening: () => void;
+  private editor: CornerEditor;
+  private handles = true;
 
   constructor(private canvas: HTMLCanvasElement, private events: ViewEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -224,7 +247,6 @@ export class SpaceView implements Stage {
     const sun = new THREE.DirectionalLight("#ffffff", 2.2);
     sun.position.set(1, 2, 1.5);
     this.scene.add(new THREE.HemisphereLight("#bfe6ff", "#0a1424", 1.4), sun);
-    this.scene.add(this.ground);
     this.camera.position.copy(HOME);
 
     this.orbit = new OrbitControls(this.camera, canvas);
@@ -244,6 +266,14 @@ export class SpaceView implements Stage {
     });
     this.scene.add(this.gizmo.getHelper());
 
+    this.editor = new CornerEditor(this.scene, {
+      ray: (at) => this.aim(at).ray,
+      camera: this.camera,
+      tryOn: (id, form) => this.items.get(id)?.tryOn(form),
+      draw: this.draw,
+      onReshaped: events.onReshaped,
+      onCorner: events.onCorner,
+    });
     this.stopListening = this.listenForClicks();
     this.resizing = new ResizeObserver(() => this.fitCanvas());
     this.resizing.observe(canvas.parentElement!);
@@ -254,13 +284,15 @@ export class SpaceView implements Stage {
     cancelAnimationFrame(this.frame);
     this.resizing.disconnect();
     this.stopListening();
+    this.editor.dispose();
     this.gizmo.detach();
     this.gizmo.dispose();
     this.orbit.dispose();
     this.items.forEach((item) => item.dispose());
     this.items.clear();
-    this.ground.geometry.dispose();
-    (this.ground.material as THREE.Material).dispose();
+    if (this.ground) discard(this.ground);
+    if (this.stars) discard(this.stars);
+    this.fade?.dispose();
     this.surroundings?.dispose();
     this.renderer.dispose();
   }
@@ -281,6 +313,7 @@ export class SpaceView implements Stage {
   private draw = (): void => {
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
+      this.editor.follow();
       this.renderer.render(this.scene, this.camera);
     });
   };
@@ -296,21 +329,41 @@ export class SpaceView implements Stage {
 
   private listenForClicks(): () => void {
     let down: { x: number; y: number } | null = null;
+    const placeOf = (event: PointerEvent): Point => {
+      const box = this.canvas.getBoundingClientRect();
+      return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+    };
+    // Runs before the view's own controls, so pulling a corner doesn't also turn the view.
+    const pull = (event: PointerEvent) => {
+      if (event.button !== 0 || !this.handles || !this.editor.take(placeOf(event), CLOSE_MOUSE)) return;
+      event.stopImmediatePropagation();
+      this.canvas.setPointerCapture(event.pointerId);
+      const move = (now: PointerEvent) => this.editor.pull(placeOf(now));
+      const stop = () => {
+        this.canvas.removeEventListener("pointermove", move);
+        this.canvas.removeEventListener("pointerup", stop);
+        this.canvas.removeEventListener("pointercancel", stop);
+        this.editor.drop();
+      };
+      this.canvas.addEventListener("pointermove", move);
+      this.canvas.addEventListener("pointerup", stop);
+      this.canvas.addEventListener("pointercancel", stop);
+    };
     const start = (event: PointerEvent) => {
       down = event.button === 0 && !this.gizmo.dragging && !this.gizmo.axis ? event : null;
     };
     const end = (event: PointerEvent) => {
       // A drag turns the view. Only a press that stays in place chooses something.
       if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) < 5) {
-        const box = this.canvas.getBoundingClientRect();
-        const at = { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
-        this.events.onSelect(this.hit(at));
+        this.events.onSelect(this.hit(placeOf(event)));
       }
       down = null;
     };
+    this.canvas.addEventListener("pointerdown", pull, { capture: true });
     this.canvas.addEventListener("pointerdown", start);
     this.canvas.addEventListener("pointerup", end);
     return () => {
+      this.canvas.removeEventListener("pointerdown", pull, { capture: true });
       this.canvas.removeEventListener("pointerdown", start);
       this.canvas.removeEventListener("pointerup", end);
     };
@@ -335,12 +388,31 @@ export class SpaceView implements Stage {
     }
   }
 
-  setColors({ night, floor, marked, clear }: SpaceColors): void {
-    this.scene.background = clear ? null : new THREE.Color(night);
-    this.scene.fog = new THREE.Fog(night, 200, 900);
-    (this.ground.material as THREE.LineBasicMaterial).color.set(floor);
+  setColors({ night, floor, marked, clear, backdrop, ground }: SpaceColors): void {
+    this.fade?.dispose();
+    this.fade = backdrop === "fade" ? fading(night, floor) : null;
+    this.scene.background = clear ? null : (this.fade ?? new THREE.Color(night));
+    // Distant lines sink into the background. A fade has no single color to sink into there.
+    this.scene.fog = new THREE.Fog(this.fade ? floor : night, 200, 900);
+    this.setGround(ground, floor);
+    if (backdrop === "stars" && !this.stars) this.scene.add((this.stars = starfield()));
+    if (backdrop !== "stars" && this.stars) {
+      discard(this.stars);
+      this.stars = null;
+    }
+    (this.stars?.material as THREE.PointsMaterial | undefined)?.color.set(marked);
     this.marked = marked;
     this.refresh();
+  }
+
+  private setGround(kind: SpaceColors["ground"], color: string): void {
+    if (kind !== this.groundKind) {
+      if (this.ground) discard(this.ground);
+      this.ground = { grid: gridFloor, dots: dottedFloor, solid: solidFloor, none: () => null }[kind]();
+      this.groundKind = kind;
+      if (this.ground) this.scene.add(this.ground);
+    }
+    (this.ground?.material as THREE.LineBasicMaterial | undefined)?.color.set(color);
   }
 
   setMouseTool(tool: MouseTool): void {
@@ -350,16 +422,16 @@ export class SpaceView implements Stage {
 
   /** The mouse handles only get in the way of hands. */
   showHandles(on: boolean): void {
-    this.gizmo.enabled = on;
-    this.gizmo.getHelper().visible = on;
-    this.draw();
+    this.handles = on;
+    this.refresh();
   }
 
   /** Show what Core has. The object being held keeps following the hand. */
   show(objects: SpaceObject[], selected: number | null): void {
     const wanted = new Map(objects.map((object) => [object.id, object]));
     for (const [id, item] of this.items) {
-      if (wanted.get(id)?.shape === item.data.shape) continue;
+      if (this.editor.busyWith(id) && wanted.has(id)) continue;
+      if (item.matches(wanted.get(id))) continue;
       if (this.gizmo.object === item.mesh) this.gizmo.detach();
       if (this.held === id) this.held = null;
       item.dispose();
@@ -376,7 +448,26 @@ export class SpaceView implements Stage {
       if (this.held !== object.id) item.place(object);
     }
     this.selected = selected;
+    const { id } = this.editor;
+    if (id !== null) this.editor.show(id === selected ? wanted.get(id) : undefined, this.items.get(id)?.mesh);
     this.refresh();
+  }
+
+  /** Show handles on the corners of an object, or stop. */
+  editCorners(id: number | null): void {
+    const item = id === null ? undefined : this.items.get(id);
+    // Seen from high up, a box is changed from the top, and otherwise from the front.
+    const above = this.camera.position.clone().sub(this.orbit.target).normalize().y > 0.75;
+    this.editor.start(item?.data, item?.mesh, above);
+    this.refresh();
+  }
+
+  removeCorner(): void {
+    this.editor.removeCorner();
+  }
+
+  setStep(step: number): void {
+    this.editor.step = step;
   }
 
   hold(id: number | null): void {
@@ -395,7 +486,9 @@ export class SpaceView implements Stage {
       item.look(id === this.selected || id === this.hovered, this.marked, this.room);
     }
     const mesh = this.selected !== null ? this.items.get(this.selected)?.mesh : undefined;
-    if (!mesh) this.gizmo.detach();
+    const arrows = this.handles && this.editor.id === null;
+    this.editor.color(this.marked);
+    if (!mesh || !arrows) this.gizmo.detach();
     else if (this.gizmo.object !== mesh) this.gizmo.attach(mesh);
     this.draw();
   }
@@ -460,6 +553,18 @@ export class SpaceView implements Stage {
       if (near !== null) return near;
     }
     return null;
+  }
+
+  takeCorner(at: Point): boolean {
+    return this.editor.take(at, CLOSE_HAND);
+  }
+
+  pullCorner(to: Point): void {
+    this.editor.pull(to);
+  }
+
+  dropCorner(): void {
+    this.editor.drop();
   }
 
   placement(id: number): Placement | null {
