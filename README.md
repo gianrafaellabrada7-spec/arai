@@ -13,6 +13,7 @@ in a full dashboard and a small floating window, and asks before it changes anyt
 | Approval cards, saved permissions and the activity log | Built |
 | Tools: list a folder, read a text file, create a folder, create a text file, search memory, save a memory, search the web, open a web page | Built |
 | Voice: push-to-talk, spoken replies you can interrupt, and "Hey ARAI" | Built |
+| Create: a 3D space where ARAI makes objects you shape with your hands or the mouse | Built, see its limits below |
 | Camera and screen | Planned, Phase 3 |
 | Opening apps and controlling the PC | Planned, Phase 4 |
 | Obsidian, tasks and project awareness | Planned, Phase 5 |
@@ -57,6 +58,25 @@ Everything you say is turned into text on this PC. A Claude brain gets the text,
 ARAI searches the web and its own memory without asking. It asks before reading a folder you haven't
 allowed, creating or replacing a file, saving a memory, or opening a web page. It can't delete files
 or run commands.
+
+## Create things with your hands
+
+1. Ask ARAI, by voice or text: "create a box 20 cm wide", "make it twice as tall", "paint it red",
+   "undo that". The **Create** page opens by itself. You can also add shapes there.
+2. In **Settings**, tick **Use the camera**. Then choose **Use my hands** on the Create page.
+3. Pinch your thumb and finger, or close your fist, to take hold:
+
+| Hands | What happens |
+|---|---|
+| One, on an object | Moves it |
+| Two, one of them on an object | Stretches it: hands side by side for one side, one above the other for height, diagonal for every side |
+| One, on empty space | Turns the view |
+| Two, on empty space | Zooms |
+
+The mouse works too: click an object and drag its handles, or type exact sizes. Everything is saved
+as you go. Limits for now: there are six basic shapes, hands can't turn an object (ask ARAI or use the
+mouse), and good light helps a lot. Hands are found on this PC, and the camera picture isn't sent
+anywhere for this.
 
 ## When something goes wrong
 

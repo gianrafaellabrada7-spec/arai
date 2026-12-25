@@ -15,6 +15,8 @@ from .brain.base import Brain, BrainError, Turn
 from .brain.claude import ClaudeBrain
 from .brain.local import LocalBrain
 from .config import CAMERA_SETTINGS, VOICE_SETTINGS, SettingsStore
+from .create.space import Space
+from .create.tools import create_tools
 from .database import open_database
 from .history import History
 from .memory.store import MemoryStore
@@ -58,12 +60,14 @@ class Assistant:
         self.log = ActivityLog(self.db, lambda entry: broadcast("activity.changed", entry))
         self.log.close_interrupted()
         self.gate = PermissionGate(self.db, self.log, broadcast)
+        self.space = Space(data_dir / "create.json", lambda s: broadcast("create.changed", s))
         self.tools = ToolRegistry(self.gate, self._tool_running)
         self.tools.add(
             *file_tools(data_dir),
             *opening_tools(data_dir, self.gate),
             *memory_tools(self.memory, lambda: broadcast("memory.changed", {})),
             *vision_tools(self.camera, self.screen, self._show_picture),
+            *create_tools(self.space),
         )
         self.state = {"state": "idle", "detail": ""}
         self._brain: Brain | None = None

@@ -1,0 +1,338 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Composer, MessageView } from "../Chat";
+import { ConfirmButton } from "../ConfirmButton";
+import { stateLabel } from "../Orb";
+import { useAssistant } from "../useAssistant";
+import "./create.css";
+import type { Pointer } from "./gestures";
+import { type Doing, Manipulator } from "./manipulate";
+import {
+  LARGEST,
+  type Placement,
+  SHAPES,
+  SMALLEST,
+  type SpaceObject,
+  type SpaceState,
+  STYLES,
+  tidy,
+  type Vec3,
+} from "./types";
+import { useHands } from "./useHands";
+import { type MouseTool, SpaceView } from "./view";
+
+const TOOLS: Record<MouseTool, string> = { translate: "Move", scale: "Stretch", rotate: "Turn" };
+const SIDES = ["Width", "Height", "Depth"] as const;
+const DOING: Record<Doing, string> = {
+  idle: "Pinch an object, or close your fist on it, to take hold",
+  move: "Moving. Pinch with your other hand to stretch",
+  stretch: "Stretching",
+  turn: "Turning the view",
+  zoom: "Zooming",
+};
+
+/** Only the parts of a placement that really changed. */
+export function placementChanges(before: Placement, after: Placement): Partial<Placement> {
+  const changes: Partial<Placement> = {};
+  for (const key of ["position", "size", "rotation"] as const) {
+    const value = tidy(after[key]);
+    if (value.some((number, i) => Math.abs(number - before[key][i]!) >= 0.05)) changes[key] = value;
+  }
+  return changes;
+}
+
+/** A number that is sent when you finish typing it, not at every key. */
+function Measure({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const finish = () => {
+    const number = Number(text);
+    if (text.trim() && number >= SMALLEST && number <= LARGEST) {
+      if (number !== value) onChange(number);
+    } else setText(String(value));
+  };
+  return (
+    <label className="field">
+      {label}
+      <input
+        inputMode="decimal"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={finish}
+        onKeyDown={(event) => event.key === "Enter" && finish()}
+      />
+    </label>
+  );
+}
+
+function Inspector({ object, change, remove }: {
+  object: SpaceObject;
+  change: (changes: Partial<SpaceObject>) => void;
+  remove: () => void;
+}) {
+  const [name, setName] = useState(object.name);
+  const [color, setColor] = useState(object.color);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => setName(object.name), [object.name]);
+  useEffect(() => setColor(object.color), [object.color]);
+  // React reports every colour passed over. The browser's own event comes once, at the end.
+  const latest = useRef(change);
+  latest.current = change;
+  useEffect(() => {
+    const input = picker.current!;
+    const chosen = () => latest.current({ color: input.value });
+    input.addEventListener("change", chosen);
+    return () => input.removeEventListener("change", chosen);
+  }, []);
+  const rename = () => {
+    if (name.trim() && name.trim() !== object.name) change({ name: name.trim() });
+    else setName(object.name);
+  };
+  return (
+    <section className="inspector" aria-label="Selected object">
+      <label className="field">
+        Name
+        <input
+          value={name}
+          maxLength={60}
+          onChange={(event) => setName(event.target.value)}
+          onBlur={rename}
+          onKeyDown={(event) => event.key === "Enter" && rename()}
+        />
+      </label>
+      <p>Size in cm</p>
+      <div className="sides">
+        {SIDES.map((label, side) => (
+          <Measure
+            key={label}
+            label={label}
+            value={object.size[side]!}
+            onChange={(value) => change({ size: object.size.map((old, i) => (i === side ? value : old)) as Vec3 })}
+          />
+        ))}
+      </div>
+      <label className="field">
+        Look
+        <select value={object.style} onChange={(event) => change({ style: event.target.value as SpaceObject["style"] })}>
+          {STYLES.map((style) => (
+            <option key={style} value={style}>
+              {style[0]!.toUpperCase() + style.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        Colour
+        <input ref={picker} type="color" value={color} onChange={(event) => setColor(event.target.value)} />
+      </label>
+      <button className="danger" onClick={remove}>
+        Remove
+      </button>
+    </section>
+  );
+}
+
+export default function CreatePage() {
+  const { core, attempt, connected, messages, state, detail } = useAssistant();
+  const [space, setSpace] = useState<SpaceState | null>(null);
+  const [tool, setTool] = useState<MouseTool>("translate");
+  const [doing, setDoing] = useState<Doing>("idle");
+  const [failure, setFailure] = useState("");
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const drawing = useRef<HTMLCanvasElement>(null);
+  const cursors = useRef<HTMLDivElement>(null);
+  const readout = useRef<HTMLParagraphElement>(null);
+  const view = useRef<SpaceView | null>(null);
+  const hands = useRef<Manipulator | null>(null);
+  const latest = useRef<SpaceState | null>(null);
+
+  const run = useCallback(
+    (method: string, params: Record<string, unknown> = {}) => attempt(core.call(method, params)),
+    [core, attempt],
+  );
+
+  useEffect(() => {
+    const show = () => latest.current && view.current?.show(latest.current.objects, latest.current.selected);
+    const moved = async (id: number, before: Placement, after: Placement) => {
+      const changes = placementChanges(before, after);
+      if (Object.keys(changes).length > 0) await run("create.update", { id, changes });
+      if (readout.current) readout.current.textContent = "";
+      show(); // Whatever Core settled on, also when the change was refused.
+    };
+    let made: SpaceView;
+    try {
+      made = new SpaceView(canvas.current!, {
+        onSelect: (id) => void run("create.select", { id }),
+        onPreview: (id, { size }) => {
+          const name = latest.current?.objects.find((object) => object.id === id)?.name ?? "";
+          if (readout.current) readout.current.textContent = `${name}  ${tidy(size).join(" × ")} cm`;
+        },
+        onMoved: (id, before, after) => void moved(id, before, after),
+      });
+    } catch {
+      setFailure("3D drawing isn't available on this PC. Updating the graphics driver usually fixes that.");
+      return;
+    }
+    view.current = made;
+    hands.current = new Manipulator(
+      made,
+      (id) => {
+        made.hold(id);
+        void run("create.select", { id });
+      },
+      (id, before, after) => {
+        made.hold(null);
+        void moved(id, before, after);
+      },
+    );
+    let first = true;
+    const receive = (fresh: SpaceState) => {
+      latest.current = fresh;
+      setSpace(fresh);
+      show();
+      const lost = fresh.by === "arai" && fresh.selected !== null && !made.canSee(fresh.selected);
+      if (lost || (first && fresh.objects.length > 0)) made.showEverything();
+      first = false;
+    };
+    const load = () => void attempt(core.call<SpaceState>("create.state").then(receive));
+    const stops = [core.on("create.changed", receive), core.on("ready", load)];
+    load();
+    return () => {
+      stops.forEach((stop) => stop());
+      hands.current?.release();
+      hands.current = null;
+      view.current = null;
+      made.dispose();
+    };
+  }, [core, attempt, run]);
+
+  const follow = useCallback((pointers: Pointer[]) => {
+    const manipulator = hands.current;
+    if (!manipulator || !view.current) return;
+    if (pointers.length === 0) manipulator.release();
+    else manipulator.update(pointers);
+    setDoing(manipulator.doing);
+    const free = manipulator.doing === "idle" ? pointers[0] : undefined;
+    view.current.hover(free ? view.current.pick(free) : null);
+    const marks = cursors.current?.children ?? [];
+    for (let i = 0; i < marks.length; i++) {
+      const mark = marks[i] as HTMLElement;
+      const pointer = pointers[i];
+      mark.hidden = !pointer;
+      if (!pointer) continue;
+      mark.style.left = `${pointer.x * 100}%`;
+      mark.style.top = `${pointer.y * 100}%`;
+      mark.classList.toggle("pinching", pointer.pinching);
+    }
+  }, []);
+  const { status, problem, start, stop } = useHands(video, drawing, follow);
+
+  useEffect(() => view.current?.setMouseTool(tool), [tool]);
+  useEffect(() => view.current?.showHandles(status !== "on"), [status]);
+
+  const selected = space?.objects.find((object) => object.id === space.selected);
+  const selectedId = selected?.id;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement).closest?.("input, textarea, select")) return;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey && key === "z") void run(event.shiftKey ? "create.redo" : "create.undo");
+      else if (event.ctrlKey && key === "y") void run("create.redo");
+      else if (key === "delete" && selectedId !== undefined) void run("create.remove", { id: selectedId });
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [run, selectedId]);
+
+  const reply = messages.at(-1);
+  return (
+    <div className="create">
+      <div className="space">
+        <canvas ref={canvas} aria-label="3D space" />
+        <div className="cursors" ref={cursors} aria-hidden="true">
+          <i hidden />
+          <i hidden />
+        </div>
+        <p className="readout" ref={readout} />
+        {failure && <p className="empty-space problem">{failure}</p>}
+        {!failure && space?.objects.length === 0 && (
+          <p className="empty-space">Ask ARAI for something, such as “create a box 20 cm wide”, or add a shape.</p>
+        )}
+
+        <div className="tools">
+          <div className="group" role="group" aria-label="Add a shape">
+            {SHAPES.map((shape) => (
+              <button key={shape} disabled={!connected} onClick={() => void run("create.add", { shape })}>
+                {shape[0]!.toUpperCase() + shape.slice(1)}
+              </button>
+            ))}
+          </div>
+          <div className="group" role="group" aria-label="What dragging the handles does">
+            {(Object.keys(TOOLS) as MouseTool[]).map((name) => (
+              <button key={name} aria-pressed={tool === name} onClick={() => setTool(name)}>
+                {TOOLS[name]}
+              </button>
+            ))}
+          </div>
+          <div className="group">
+            <button disabled={!space?.can_undo} onClick={() => void run("create.undo")}>
+              Undo
+            </button>
+            <button disabled={!space?.can_redo} onClick={() => void run("create.redo")}>
+              Redo
+            </button>
+            <button onClick={() => view.current?.showEverything()}>See everything</button>
+            {space && space.objects.length > 0 && (
+              <ConfirmButton label="Clear" confirm="Remove everything" onConfirm={() => void run("create.clear")} />
+            )}
+          </div>
+        </div>
+
+        {selected && (
+          <Inspector
+            key={selected.id}
+            object={selected}
+            change={(changes) => void run("create.update", { id: selected.id, changes })}
+            remove={() => void run("create.remove", { id: selected.id })}
+          />
+        )}
+
+        <section className={`hands ${status}`} aria-label="Hand control">
+          <div className="picture" hidden={status !== "on"}>
+            <video
+              ref={video}
+              muted
+              playsInline
+              onLoadedMetadata={({ currentTarget: { parentElement, videoWidth, videoHeight } }) => {
+                parentElement!.style.aspectRatio = `${videoWidth} / ${videoHeight}`;
+              }}
+            />
+            <canvas ref={drawing} width={320} height={240} />
+          </div>
+          {status === "on" && <p aria-live="polite">{DOING[doing]}</p>}
+          {status === "on" && doing === "idle" && (
+            <ul>
+              <li>One hand moves an object</li>
+              <li>Two hands stretch it: sideways, up, or diagonally for every side</li>
+              <li>Pinch empty space to turn the view, or with both hands to zoom</li>
+            </ul>
+          )}
+          {problem && <p className="problem">{problem}</p>}
+          {status === "off" ? (
+            <button className="primary" disabled={!connected || Boolean(failure)} onClick={() => void start()}>
+              Use my hands
+            </button>
+          ) : (
+            <button onClick={() => stop()}>{status === "starting" ? "Starting. Cancel" : "Stop using hands"}</button>
+          )}
+        </section>
+      </div>
+      <div className="talk-bar">
+        {reply?.role === "assistant" ? <MessageView message={reply} /> : <p>{stateLabel(state, detail)}</p>}
+        <Composer />
+      </div>
+    </div>
+  );
+}
