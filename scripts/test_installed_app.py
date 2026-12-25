@@ -7,6 +7,8 @@ its own data folder and a stand-in for Ollama, so it needs no model and no Claud
     python scripts/test_installed_app.py FOLDER_WITH_THE_INSTALLER
 """
 
+import base64
+import io
 import json
 import os
 import re
@@ -18,7 +20,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,9 +30,11 @@ DEBUG_PORT = 9333
 
 
 class StandInOllama(BaseHTTPRequestHandler):
-    """Asks to create `folder`, then says it is done."""
+    """Uses the tool that the question is about, then repeats what came back."""
 
     folder = ""
+    note = ""
+    pictures: list[bytes] = []
 
     def log_message(self, *_):
         pass
@@ -50,10 +54,22 @@ class StandInOllama(BaseHTTPRequestHandler):
         if "read aloud" in messages[-1]["content"]:
             self._send({"message": {"content": "A capacitor stores energy. It has two plates."}})
             return
+        if pictures := messages[-1].get("images"):
+            self.pictures.append(base64.b64decode(pictures[0]))
+            self._send({"message": {"content": "Result: I see it."}})
+            return
         if messages[-1]["role"] == "tool":
             self._send({"message": {"content": f"Result: {messages[-1]['content']}"}})
             return
-        call = {"function": {"name": "create_folder", "arguments": {"path": self.folder}}}
+        question = messages[-1]["content"]
+        name, arguments = "create_folder", {"path": self.folder}
+        if "my screen" in question:
+            name, arguments = "look_at_screen", {}
+        elif "my camera" in question:
+            name, arguments = "look_through_camera", {}
+        elif "my note" in question:
+            name, arguments = "open_file", {"path": self.note}
+        call = {"function": {"name": name, "arguments": arguments}}
         self._send({"message": {"content": "On it.", "tool_calls": [call]}})
 
 
@@ -110,7 +126,7 @@ def first_run(playwright, folder: Path) -> None:
     navigation.get_by_text("Settings").click()
     expect(page.get_by_text("Claude isn't signed in on this PC.")).to_be_visible(timeout=60_000)
     page.get_by_text("Use the local model if Claude").click()
-    expect(page.get_by_role("checkbox")).not_to_be_checked()
+    expect(page.get_by_label("Use the local model if Claude")).not_to_be_checked()
     page.screenshot(path=PICTURES / "settings.png")
 
     navigation.get_by_text("Chat").click()
@@ -160,7 +176,49 @@ def second_run(playwright) -> None:
     expect(page.get_by_text("Create a folder")).to_be_visible()
     page.screenshot(path=PICTURES / "activity.png")
     print("ok: chats, memory and activity survived a restart")
+    look_and_open(page, pages["compact"])
     use_voice(page, pages["compact"])
+
+
+def ask(page: Page, question: str) -> None:
+    page.get_by_role("button", name="New chat").click()
+    page.get_by_label("Message ARAI").fill(question)
+    page.get_by_label("Message ARAI").press("Enter")
+
+
+def look_and_open(page: Page, compact: Page) -> None:
+    ask(page, "What is on my screen?")
+    page.get_by_role("alertdialog").get_by_role("button", name="Allow once").click()
+    expect(page.get_by_alt_text("What ARAI saw on your screen")).to_be_visible(timeout=30_000)
+    expect(page.get_by_text("Result: I see it.")).to_be_visible(timeout=30_000)
+    page.screenshot(path=PICTURES / "screen.png")
+    seen = Image.open(io.BytesIO(StandInOllama.pictures[-1]))
+    seen.save(PICTURES / "screen-as-arai-saw-it.png")
+    assert min(seen.size) >= 600 and len(seen.getcolors(2**24)) > 1, "The screenshot is empty"
+    print("ok: ARAI saw the screen, after it was allowed to")
+
+    ask(page, "What is in front of my camera?")
+    expect(page.get_by_text("The camera is off. Turn it on in Settings")).to_be_visible()
+    page.get_by_role("navigation").get_by_text("Settings").click()
+    page.get_by_text("Use the camera").click()
+    ask(page, "What is in front of my camera?")
+    page.get_by_role("alertdialog").get_by_role("button", name="Allow once").click()
+    expect(compact.get_by_label("Camera on")).to_be_visible(timeout=30_000)
+    expect(page.get_by_alt_text("What ARAI saw on your camera")).to_be_visible(timeout=30_000)
+    expect(page.get_by_text("Result: I see it.")).to_be_visible(timeout=30_000)
+    page.screenshot(path=PICTURES / "camera.png")
+    expect(page.get_by_text("Off until needed")).to_be_visible()
+    expect(compact.get_by_label("Camera on")).to_have_count(0)
+    print("ok: ARAI took one photo with the camera, then closed it")
+
+    ask(page, "Open my note")
+    page.get_by_role("alertdialog").get_by_role("button", name="Allow once").click()
+    expect(page.get_by_text("Result: Opened")).to_be_visible(timeout=30_000)
+    deadline = time.monotonic() + 20
+    while not running("notepad.exe") and not running("Code.exe"):
+        assert time.monotonic() < deadline, "ARAI said it opened the note, but no editor started"
+        time.sleep(0.5)
+    print("ok: ARAI opened a file")
 
 
 def use_voice(page: Page, compact: Page) -> None:
@@ -201,6 +259,8 @@ def main() -> None:
 
     work = Path(tempfile.mkdtemp()).resolve()
     StandInOllama.folder = str(work / "Made by ARAI")
+    StandInOllama.note = str(work / "note.txt")
+    Path(StandInOllama.note).write_text("A note", encoding="utf-8")
     ollama = ThreadingHTTPServer(("127.0.0.1", 11434), StandInOllama)
     threading.Thread(target=ollama.serve_forever, daemon=True).start()
     with sync_playwright() as playwright:
