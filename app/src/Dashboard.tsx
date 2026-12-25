@@ -8,6 +8,7 @@ import { showCompact } from "./shell";
 import type { BrainName, Conversation } from "./types";
 import { useAssistant } from "./useAssistant";
 import { MicrophoneStatus } from "./VoiceControls";
+import { CameraStatus } from "./VisionControls";
 
 const PAGES = ["Chat", "Memory", "Activity", "Settings"] as const;
 type Page = (typeof PAGES)[number];
@@ -102,7 +103,9 @@ export function Dashboard() {
             <MicrophoneStatus />
           </dd>
           <dt>Camera</dt>
-          <dd>Off (Phase 3)</dd>
+          <dd>
+            <CameraStatus />
+          </dd>
         </dl>
         <button className="quiet" onClick={showCompact}>
           Compact window

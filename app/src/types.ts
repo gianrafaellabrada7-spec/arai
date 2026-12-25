@@ -63,6 +63,8 @@ export interface Settings {
   voice_name: string;
   voice_speed: number;
   microphone_id: string;
+  camera_enabled: boolean;
+  camera_id: string;
 }
 
 export interface VoiceStatus {
@@ -77,6 +79,12 @@ export interface VoiceStatus {
   problem: string;
 }
 
+export interface CameraStatus {
+  open: boolean;
+  /** What it is being used for, in words. */
+  uses: string[];
+}
+
 export interface Overview {
   version: string;
   state: { state: AssistantState; detail: string };
@@ -87,4 +95,5 @@ export interface Overview {
   has_api_key: boolean;
   data_dir: string;
   voice: VoiceStatus;
+  camera: CameraStatus;
 }

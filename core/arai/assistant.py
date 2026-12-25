@@ -14,7 +14,7 @@ from .brain import account
 from .brain.base import Brain, BrainError, Turn
 from .brain.claude import ClaudeBrain
 from .brain.local import LocalBrain
-from .config import VOICE_SETTINGS, SettingsStore
+from .config import CAMERA_SETTINGS, VOICE_SETTINGS, SettingsStore
 from .database import open_database
 from .history import History
 from .memory.store import MemoryStore
@@ -25,6 +25,7 @@ from .tools.files import file_tools
 from .tools.memory import memory_tools
 from .tools.registry import ToolRegistry
 from .usage import ApiUsage
+from .vision.camera import Camera
 from .voice.models import ModelStore
 from .voice.service import Voice
 
@@ -45,6 +46,7 @@ class Assistant:
         self.voice = Voice(self, tell_windows, ModelStore(data_dir / "voice"))
         self.broadcast = broadcast
         self.settings = SettingsStore(data_dir / "settings.json")
+        self.camera = Camera(lambda: self.settings.current.camera_enabled, broadcast)
         self.db = open_database(data_dir / "arai.db")
         self.history = History(self.db)
         self.memory = MemoryStore(self.db)
@@ -278,12 +280,14 @@ class Assistant:
             await brain.close()
 
     async def update_settings(self, changes: dict) -> dict:
-        if set(changes) - VOICE_SETTINGS:
+        if set(changes) - VOICE_SETTINGS - CAMERA_SETTINGS:
             await self.drop_brain()
         if changes.get("voice_enabled") and not self.voice.models.ready():
             raise ValueError("Download the voice files first.")
         updated = self.settings.update(changes).model_dump()
         self.broadcast("settings.changed", updated)
+        if set(changes) & CAMERA_SETTINGS:
+            self.camera.shut_off()  # Whatever still needs it opens it again, if it may.
         if set(changes) & VOICE_SETTINGS:
             await self.voice.apply_settings()
         return updated
@@ -324,12 +328,14 @@ class Assistant:
             "api_spent_usd": self.usage.this_month(),
             "has_api_key": account.get_api_key() is not None,
             "voice": self.voice.status(),
+            "camera": self.camera.status(),
             "data_dir": os.fspath(self.data_dir),
         }
 
     async def stop_everything(self) -> None:
-        """The emergency stop: no more talking, listening or working."""
+        """The emergency stop: no more talking, listening, watching or working."""
         self.voice.shut_off()
+        self.camera.shut_off()
         await self.stop()
 
     async def close(self) -> None:

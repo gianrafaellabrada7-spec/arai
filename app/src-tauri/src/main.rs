@@ -141,8 +141,10 @@ fn main() {
             for config in &app.config().app.windows {
                 WebviewWindowBuilder::from_config(app.handle(), config)?
                     .on_permission_request(|webview, kind| match kind {
-                        // ARAI's own voice setting is the question; this lets the answer count.
-                        PermissionKind::Microphone if webview.label() == "dashboard" => {
+                        // ARAI's own voice and camera settings are the question; this lets the answer count.
+                        PermissionKind::Microphone | PermissionKind::Camera
+                            if webview.label() == "dashboard" =>
+                        {
                             PermissionResponse::Allow
                         }
                         _ => PermissionResponse::Deny,
@@ -158,6 +160,12 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+            }
+            // The camera must not keep running behind a window nobody can see.
+            let gone = matches!(event, WindowEvent::CloseRequested { .. })
+                || matches!(event, WindowEvent::Resized(_)) && window.is_minimized().unwrap_or(false);
+            if gone && window.label() == "dashboard" {
+                let _ = window.emit_to("dashboard", "dashboard-hidden", ());
             }
         })
         .build(tauri::generate_context!())

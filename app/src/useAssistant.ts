@@ -1,9 +1,10 @@
 /** Live state shared by both windows. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { runAudio } from "./audio";
+import { runCamera } from "./camera";
 import { CoreConnection } from "./core";
 import { coreAddress, needAttention, onShellEvent, windowName } from "./shell";
-import type { Approval, AssistantState, Conversation, Message, Overview, VoiceStatus } from "./types";
+import type { Approval, AssistantState, CameraStatus, Conversation, Message, Overview, VoiceStatus } from "./types";
 
 export interface Assistant {
   core: CoreConnection;
@@ -19,6 +20,7 @@ export interface Assistant {
   notice: string;
   busy: boolean;
   voice: VoiceStatus | null;
+  camera: CameraStatus;
   dismissNotice: () => void;
   openConversation: (id: string | null) => Promise<void>;
   send: (text: string) => Promise<void>;
@@ -76,7 +78,9 @@ export function useAssistantConnection(find = coreAddress): Assistant {
   });
   const [notice, setNotice] = useState("");
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const [camera, setCamera] = useState<CameraStatus>({ open: false, uses: [] });
   const microphoneId = useRef("");
+  const cameraId = useRef("");
 
   const attempt = useCallback(async (work: Promise<unknown>) => {
     try {
@@ -95,9 +99,11 @@ export function useAssistantConnection(find = coreAddress): Assistant {
       core.call<Overview>("overview").then((fresh) => {
         setOverview(fresh);
         microphoneId.current = fresh.settings.microphone_id;
+        cameraId.current = fresh.settings.camera_id;
         setStatus(fresh.state);
         setApprovals(fresh.approvals);
         setVoice(fresh.voice);
+        setCamera(fresh.camera);
         return fresh;
       });
     const update = (change: (messages: Message[]) => Message[], id: string) =>
@@ -117,6 +123,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
       }),
       core.on("state.changed", setStatus),
       core.on("voice.changed", setVoice),
+      core.on("camera.changed", setCamera),
       core.on("voice.heard", ({ conversation_id }) => void loadChat.current(conversation_id)),
       core.on("message.added", (m: Message) =>
         update((list) => withMessage(list, m), m.conversation_id),
@@ -137,11 +144,15 @@ export function useAssistantConnection(find = coreAddress): Assistant {
       ...(windowName() === "dashboard"
         ? [
             runAudio(core, () => microphoneId.current, (work) => void work.catch(() => {})),
+            runCamera(core, () => cameraId.current),
             onShellEvent("talk-down", () => void attempt(core.call("voice.press"))),
             onShellEvent("talk-up", () => void attempt(core.call("voice.release"))),
             core.on("voice.changed", ({ phase }: VoiceStatus) => {
               // "Hey ARAI" can come while both windows are hidden, and listening must be visible.
               if (phase === "listening") needAttention();
+            }),
+            core.on("camera.changed", ({ open }: CameraStatus) => {
+              if (open) needAttention();
             }),
           ]
         : []),
@@ -216,6 +227,7 @@ export function useAssistantConnection(find = coreAddress): Assistant {
     messages: chat.messages,
     notice,
     voice,
+    camera,
     busy: connected && ["processing", "replying", "executing"].includes(status.state),
     dismissNotice: () => setNotice(""),
     openConversation,

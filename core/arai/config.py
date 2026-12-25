@@ -19,6 +19,9 @@ VOICE_SETTINGS = {
 }  # fmt: skip
 
 
+CAMERA_SETTINGS = {"camera_enabled", "camera_id"}
+
+
 def default_data_dir() -> Path:
     if override := os.environ.get("ARAI_DATA_DIR"):
         return Path(override)
@@ -42,6 +45,8 @@ class Settings(BaseModel):
     voice_name: Literal[VOICES] = "bm_george"
     voice_speed: float = Field(1.0, ge=0.7, le=1.4)
     microphone_id: str = Field("", max_length=200)
+    camera_enabled: bool = False
+    camera_id: str = Field("", max_length=200)
 
     @field_validator("ollama_url")
     @classmethod
