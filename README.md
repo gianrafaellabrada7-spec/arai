@@ -80,7 +80,7 @@ or run commands.
   find, read and open files there without asking. Elsewhere it asks each time. Code and scripts open
   in VS Code or Notepad and are never run. Programs and unusual files always need your approval.
 
-The chat shows every picture ARAI took. With a Claude brain that picture goes to Anthropic with your
+The chat shows each picture ARAI took until your next message. With a Claude brain that picture goes to Anthropic with your
 question. The local model keeps it on this PC, if it can see pictures.
 
 ## Create things with your hands

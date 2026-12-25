@@ -2,8 +2,8 @@
 
 **ARAI looks once, when asked.** A question that needs the camera or the screen takes a single
 picture after approval. There is no watching in the background. The dashboard window owns the camera,
-as it does the microphone, and Core decides when it may open. The chat keeps the picture ARAI saw, so
-nothing is looked at unseen. ARAI hides its own windows from screenshots.
+as it does the microphone, and Core decides when it may open. The chat shows the picture ARAI saw until
+the next message, so nothing is looked at unseen. ARAI hides its own windows from screenshots.
 
 **Files open without asking only in folders the user added.** Text and code open in an editor and
 never run. Anything that could run counts as risky and is asked about every time, even in an added
