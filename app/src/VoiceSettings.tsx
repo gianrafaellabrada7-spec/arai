@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ConfirmButton } from "./ConfirmButton";
+import { useDevices } from "./devices";
 import { HearingCheck } from "./HearingCheck";
 import type { Settings } from "./types";
 import { useAssistant } from "./useAssistant";
@@ -16,23 +17,6 @@ const VOICES = [
   ["af_heart", "Heart, American"],
   ["af_bella", "Bella, American"],
 ] as const;
-
-/** Windows only names the microphones after one has been allowed. */
-function useMicrophones(open: boolean): MediaDeviceInfo[] {
-  const [found, setFound] = useState<MediaDeviceInfo[]>([]);
-  useEffect(() => {
-    const devices = navigator.mediaDevices;
-    if (!devices) return;
-    const look = () =>
-      void devices.enumerateDevices().then((all) =>
-        setFound(all.filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "communications" && d.label)),
-      );
-    look();
-    devices.addEventListener("devicechange", look);
-    return () => devices.removeEventListener("devicechange", look);
-  }, [open]);
-  return found;
-}
 
 function Download() {
   const { core, attempt, voice } = useAssistant();
@@ -69,7 +53,7 @@ function Download() {
 export function VoiceSettings({ settings, save }: { settings: Settings; save: (changes: Partial<Settings>) => void }) {
   const { core, attempt, voice } = useAssistant();
   const [checking, setChecking] = useState(false);
-  const microphones = useMicrophones(voice?.mic_open ?? false);
+  const microphones = useDevices("audioinput", voice?.mic_open ?? false);
   if (!voice) return null;
   return (
     <>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { chooseFolder } from "./shell";
 import type { BrainName, Grant, Overview, Settings } from "./types";
 import { useAssistant } from "./useAssistant";
+import { VisionSettings } from "./VisionControls";
 import { VoiceSettings } from "./VoiceSettings";
 
 const MODELS = [
@@ -216,6 +217,7 @@ export function SettingsPage({ overview: initial }: { overview: Overview }) {
       <LocalModel model={settings.local_model} />
 
       <VoiceSettings settings={settings} save={save} />
+      <VisionSettings settings={settings} save={save} />
 
       <h3>You</h3>
       <TextSetting label="What should ARAI call you?" value={settings.user_name} onSave={(v) => save({ user_name: v })} />
@@ -227,7 +229,7 @@ export function SettingsPage({ overview: initial }: { overview: Overview }) {
         ARAI {overview.version}. Your chats, memories and log are stored in {overview.data_dir}
       </p>
       <p className="lead">Ctrl+Shift+Space shows the compact window. Ctrl+Shift+F12 stops whatever ARAI is doing and turns
-        the microphone off.</p>
+        the microphone and camera off.</p>
     </section>
   );
 }

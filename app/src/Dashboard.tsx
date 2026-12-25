@@ -8,6 +8,7 @@ import { showCompact } from "./shell";
 import type { BrainName, Conversation } from "./types";
 import { useAssistant } from "./useAssistant";
 import { MicrophoneStatus } from "./VoiceControls";
+import { CameraStatus } from "./VisionControls";
 
 // Loaded when first opened, because 3D is the largest part of the app.
 const CreatePage = lazy(() => import("./create/CreatePage"));
@@ -107,7 +108,9 @@ export function Dashboard() {
             <MicrophoneStatus />
           </dd>
           <dt>Camera</dt>
-          <dd>Off (Phase 3)</dd>
+          <dd>
+            <CameraStatus />
+          </dd>
         </dl>
         <button className="quiet" onClick={showCompact}>
           Compact window

@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 ORIGINS = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
 DEVELOPMENT_ORIGIN = "http://localhost:1420"
-# Sent by the one window that records and plays sound.
+# Sent by the dashboard, the one window that records, plays sound and opens the camera.
 ATTACH_AUDIO = "attach-audio"
 
 
@@ -46,6 +46,7 @@ class Server:
         a = self.assistant
         gate = a.gate
         voice = a.voice
+        camera = a.camera
 
         def add_memory(text: str) -> dict:
             memory = a.memory.add(text)
@@ -127,6 +128,10 @@ class Server:
             "voice.mic_open": lambda open: voice.mic_changed(open),
             "voice.mic_failed": lambda problem: voice.mic_failed(problem),
             "voice.conversation": set_conversation,
+            "camera.ask": camera.ask,
+            "camera.changed": lambda uses: camera.changed(uses),
+            "camera.photo": lambda id, image="", problem="": camera.photo(id, image, problem),
+            "camera.off": camera.shut_off,
         }
 
     async def _answer(self, raw: str) -> str:
@@ -187,6 +192,7 @@ class Server:
                 if raw == ATTACH_AUDIO:
                     self.audio_window = connection
                     self.assistant.voice.attach(queue.put_nowait)
+                    self.assistant.camera.attach()
                     continue
                 # Each request runs on its own, so Stop works while another one waits.
                 task = asyncio.create_task(handle(raw))
@@ -199,6 +205,7 @@ class Server:
             if self.audio_window is connection:
                 self.audio_window = None
                 self.assistant.voice.detach()
+                self.assistant.camera.detach()
             sender.cancel()
 
     async def run(self, port: int, ready: Callable[[int], None], stop: asyncio.Event) -> None:
