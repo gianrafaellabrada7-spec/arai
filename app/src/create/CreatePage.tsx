@@ -23,7 +23,7 @@ import { type MouseTool, SpaceView } from "./view";
 const TOOLS: Record<MouseTool, string> = { translate: "Move", scale: "Stretch", rotate: "Turn" };
 const SIDES = ["Width", "Height", "Depth"] as const;
 const DOING: Record<Doing, string> = {
-  idle: "Pinch an object to take hold of it",
+  idle: "Pinch an object, or close your fist on it, to take hold",
   move: "Moving. Pinch with your other hand to stretch",
   stretch: "Stretching",
   turn: "Turning the view",
@@ -99,11 +99,12 @@ function Inspector({ object, change, remove }: {
           onKeyDown={(event) => event.key === "Enter" && rename()}
         />
       </label>
+      <p>Size in cm</p>
       <div className="sides">
         {SIDES.map((label, side) => (
           <Measure
             key={label}
-            label={`${label}, cm`}
+            label={label}
             value={object.size[side]!}
             onChange={(value) => change({ size: object.size.map((old, i) => (i === side ? value : old)) as Vec3 })}
           />
@@ -227,6 +228,7 @@ export default function CreatePage() {
   const { status, problem, start, stop } = useHands(video, drawing, follow);
 
   useEffect(() => view.current?.setMouseTool(tool), [tool]);
+  useEffect(() => view.current?.showHandles(status !== "on"), [status]);
 
   const selected = space?.objects.find((object) => object.id === space.selected);
   const selectedId = selected?.id;

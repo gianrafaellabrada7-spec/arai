@@ -1,4 +1,9 @@
-/** Finds hands in the camera picture. The picture is read here and goes nowhere else. */
+/**
+ * Finds hands in the camera picture. The picture is read here and goes nowhere else.
+ *
+ * MediaPipe tries to send usage statistics to Google. The connect-src rule in tauri.conf.json
+ * blocks that, so don't widen it.
+ */
 import { HandLandmarker } from "@mediapipe/tasks-vision";
 import loaderUrl from "@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url";
 import binaryUrl from "@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url";

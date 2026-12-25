@@ -12,6 +12,22 @@ const RAD = Math.PI / 180;
 /** A pinch this close beside an object still takes it, as a share of the view's height. */
 const FORGIVING = 0.045;
 
+/** A floor in 10 cm squares. Short lines, because drivers clip very long ones unevenly. */
+function floor(): THREE.LineSegments {
+  const [half, step] = [300, 10];
+  const points: number[] = [];
+  for (let line = -half; line <= half; line += step) {
+    for (let from = -half; from < half; from += step) {
+      points.push(from, 0, line, from + step, 0, line, line, 0, from, line, 0, from + step);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: "#174463" }));
+  lines.position.y = -0.05; // Just under what stands on it, so the two don't flicker.
+  return lines;
+}
+
 function geometryFor(shape: Shape): THREE.BufferGeometry {
   switch (shape) {
     case "box":
@@ -75,8 +91,8 @@ class Item {
     const clear = style !== "solid";
     material.color.set(color);
     material.emissive.set(color);
-    material.emissiveIntensity = (clear ? 0.35 : 0.04) + (marked ? 0.18 : 0);
-    material.opacity = { hologram: 0.24, solid: 1, wireframe: 0 }[style] + (clear && marked ? 0.1 : 0);
+    material.emissiveIntensity = (clear ? 0.3 : 0.04) + (marked ? 0.18 : 0);
+    material.opacity = { hologram: 0.13, solid: 1, wireframe: 0 }[style] + (style === "hologram" && marked ? 0.05 : 0);
     if (material.transparent !== clear) material.needsUpdate = true;
     material.transparent = clear;
     material.depthWrite = !clear;
@@ -104,6 +120,7 @@ export interface ViewEvents {
 export class SpaceView implements Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
+  private ground = floor();
   private camera = new THREE.PerspectiveCamera(42, 1, 0.5, 20_000);
   private orbit: OrbitControls;
   private gizmo: TransformControls;
@@ -120,12 +137,12 @@ export class SpaceView implements Stage {
   constructor(private canvas: HTMLCanvasElement, private events: ViewEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-    this.scene.background = new THREE.Color("#050a14");
     const sun = new THREE.DirectionalLight("#ffffff", 2.2);
     sun.position.set(1, 2, 1.5);
     this.scene.add(new THREE.HemisphereLight("#bfe6ff", "#0a1424", 1.4), sun);
-    const fine = new THREE.GridHelper(400, 40, "#1f6f96", "#12304d");
-    this.scene.add(fine);
+    this.scene.background = new THREE.Color("#050a14");
+    this.scene.fog = new THREE.Fog("#050a14", 200, 900);
+    this.scene.add(this.ground);
     this.camera.position.copy(HOME);
 
     this.orbit = new OrbitControls(this.camera, canvas);
@@ -160,6 +177,8 @@ export class SpaceView implements Stage {
     this.orbit.dispose();
     this.items.forEach((item) => item.dispose());
     this.items.clear();
+    this.ground.geometry.dispose();
+    (this.ground.material as THREE.Material).dispose();
     this.renderer.dispose();
   }
 
@@ -226,6 +245,13 @@ export class SpaceView implements Stage {
     this.draw();
   }
 
+  /** The mouse handles only get in the way of hands. */
+  showHandles(on: boolean): void {
+    this.gizmo.enabled = on;
+    this.gizmo.getHelper().visible = on;
+    this.draw();
+  }
+
   /** Show what Core has. The object being held keeps following the hand. */
   show(objects: SpaceObject[], selected: number | null): void {
     const wanted = new Map(objects.map((object) => [object.id, object]));
@@ -277,7 +303,7 @@ export class SpaceView implements Stage {
     const ball = box.getBoundingSphere(new THREE.Sphere());
     const half = (this.camera.fov / 2) * RAD;
     const narrow = Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect));
-    const distance = Math.max(60, (ball.radius * 1.25) / Math.sin(narrow));
+    const distance = Math.max(110, (ball.radius * 1.25) / Math.sin(narrow));
     const direction = this.camera.position.clone().sub(this.orbit.target).normalize();
     this.orbit.target.copy(ball.center);
     this.camera.position.copy(ball.center).addScaledVector(direction, distance);

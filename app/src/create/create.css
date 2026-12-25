@@ -21,9 +21,10 @@
 .inspector { right: 12px; bottom: 12px; width: 232px; }
 .inspector input, .inspector select { width: 100%; padding: 5px 8px; }
 .inspector input[type="color"] { height: 32px; padding: 2px; }
+.inspector > p { margin-bottom: -6px; }
 .sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.hands { left: 12px; bottom: 12px; max-width: 224px; }
-.hands.off { background: none; border: 0; padding: 0; }
+.hands { left: 12px; bottom: 12px; width: 224px; }
+.hands.off { width: auto; max-width: 280px; background: none; border: 0; padding: 0; }
 .hands ul { color: var(--quiet); display: grid; gap: 4px; }
 .picture { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; scale: -1 1; }
 .picture[hidden] { display: none; }
