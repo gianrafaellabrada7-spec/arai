@@ -1,4 +1,5 @@
 /** Turns the points of a hand into a steady pointer that can pinch. */
+import type { Settings } from "../types";
 import type { Point } from "./types";
 
 export interface Landmark extends Point {
@@ -19,12 +20,17 @@ const LITTLE_KNUCKLE = 17;
 
 // How far apart the finger tips are, compared with the size of the palm. Letting go takes a
 // wider gap than taking hold, so a pinch doesn't flicker.
-const PINCH_BELOW = 0.32;
-const RELEASE_ABOVE = 0.5;
+const GRIP = { easy: [0.45, 0.65], normal: [0.32, 0.5], firm: [0.24, 0.38] } as const;
 /** How long a hand may be lost before it counts as gone. */
-const LOST_MS = 300;
+const LOST_MS = 500;
 /** The part of the picture that covers the whole view, so nobody has to reach its very edge. */
-const REACH = { left: 0.15, right: 0.85, top: 0.12, bottom: 0.78 };
+const REACH = {
+  small: { left: 0.28, right: 0.72, top: 0.22, bottom: 0.68 },
+  normal: { left: 0.15, right: 0.85, top: 0.12, bottom: 0.78 },
+  wide: { left: 0.06, right: 0.94, top: 0.06, bottom: 0.9 },
+};
+/** The two numbers Steady takes. */
+const STEADINESS = { steady: [0.6, 3], balanced: [1.2, 6], quick: [3, 12] } as const;
 const SAME_HAND = 0.3;
 
 /** The One Euro filter: steady when the hand is slow, quick when it is fast. */
@@ -32,13 +38,11 @@ export class Steady {
   private value: number | null = null;
   private speed = 0;
 
-  constructor(private calm = 1.2, private follow = 6) {}
-
-  next(raw: number, seconds: number): number {
+  next(raw: number, seconds: number, [calm, follow]: readonly [number, number] = STEADINESS.balanced): number {
     if (this.value === null || seconds <= 0) return (this.value ??= raw);
     const blend = (cutoff: number) => 1 / (1 + 1 / (2 * Math.PI * cutoff * seconds));
     this.speed += blend(1) * ((raw - this.value) / seconds - this.speed);
-    this.value += blend(this.calm + this.follow * Math.abs(this.speed)) * (raw - this.value);
+    this.value += blend(calm + follow * Math.abs(this.speed)) * (raw - this.value);
     return this.value;
   }
 }
@@ -51,9 +55,15 @@ interface Hand {
   y: Steady;
 }
 
+/** The settings that decide how hand control feels. */
+export type HandFeel = Pick<Settings, "hand_grip" | "hand_steadiness" | "hand_reach">;
+export const USUAL_FEEL: HandFeel = { hand_grip: "normal", hand_steadiness: "balanced", hand_reach: "normal" };
+
 export class HandPointers {
   private hands: Hand[] = [];
   private nextId = 1;
+
+  constructor(private feel: () => HandFeel = () => USUAL_FEEL) {}
 
   /** `aspect` is the picture's width divided by its height. */
   update(found: Landmark[][], now: number, aspect: number): Pointer[] {
@@ -88,6 +98,10 @@ export class HandPointers {
       x: new Steady(),
       y: new Steady(),
     };
+    const { hand_grip, hand_steadiness, hand_reach } = this.feel();
+    const [takes, letsGo] = GRIP[hand_grip];
+    const reach = REACH[hand_reach];
+    const steadiness = STEADINESS[hand_steadiness];
     const seconds = (now - hand.seen) / 1000;
     const [thumb, index] = [points[THUMB_TIP]!, points[INDEX_TIP]!];
     // The picture is turned into a mirror, so moving right goes right.
@@ -95,9 +109,9 @@ export class HandPointers {
     const y = (thumb.y + index.y) / 2;
     hand.pointer = {
       id: hand.pointer.id,
-      x: hand.x.next(spread(x, REACH.left, REACH.right), seconds),
-      y: hand.y.next(spread(y, REACH.top, REACH.bottom), seconds),
-      pinching: pinch < (hand.pointer.pinching ? RELEASE_ABOVE : PINCH_BELOW),
+      x: hand.x.next(spread(x, reach.left, reach.right), seconds, steadiness),
+      y: hand.y.next(spread(y, reach.top, reach.bottom), seconds, steadiness),
+      pinching: pinch < (hand.pointer.pinching ? letsGo : takes),
     };
     hand.wrist = points[WRIST]!;
     hand.seen = now;

@@ -58,6 +58,11 @@ class Settings(BaseModel):
     microphone_id: str = Field("", max_length=200)
     camera_enabled: bool = False
     camera_id: str = Field("", max_length=200)
+    # How hand control in the Create space feels.
+    hand_grip: Literal["easy", "normal", "firm"] = "normal"
+    hand_steadiness: Literal["steady", "balanced", "quick"] = "balanced"
+    hand_reach: Literal["small", "normal", "wide"] = "normal"
+    snap_cm: Literal[0, 1, 5, 10] = 0
 
     @field_validator("ollama_url")
     @classmethod

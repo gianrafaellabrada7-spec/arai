@@ -67,6 +67,10 @@ export interface Settings {
   microphone_id: string;
   camera_enabled: boolean;
   camera_id: string;
+  hand_grip: "easy" | "normal" | "firm";
+  hand_steadiness: "steady" | "balanced" | "quick";
+  hand_reach: "small" | "normal" | "wide";
+  snap_cm: 0 | 1 | 5 | 10;
 }
 
 export interface VoiceStatus {

@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import os
+import re
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -22,8 +23,9 @@ MAX_UNDO = 100
 GAP = 5.0  # Between a new object and the ones already there.
 TOUCHING = 0.05
 
-Shape = Literal["box", "sphere", "cylinder", "cone", "pyramid", "ring"]
-Style = Literal["hologram", "solid", "wireframe"]
+Shape = Literal["box", "sphere", "cylinder", "cone", "pyramid", "ring", "wedge", "tube", "dome",
+                "star", "heart"]  # fmt: skip
+Style = Literal["hologram", "solid", "wireframe", "glass", "metal", "glow"]
 SHAPES: tuple[str, ...] = get_args(Shape)
 STYLES: tuple[str, ...] = get_args(Style)
 COLORS = {
@@ -39,7 +41,9 @@ Angle = Annotated[float, Field(ge=-36000, le=36000, allow_inf_nan=False)]
 
 
 def usual_size(shape: str, across: float = 20) -> tuple[float, float, float]:
-    return (across, across / 5 if shape == "ring" else across, across)
+    height = {"ring": across / 5, "dome": across / 2}.get(shape, across)
+    depth = across / 4 if shape in ("star", "heart") else across
+    return (across, height, depth)
 
 
 def color_code(value: str) -> str:
@@ -211,9 +215,27 @@ class Space:
         self._replace({**self.objects, item.id: item}, item.id, by)
         return item
 
-    def _free_name(self, shape: str) -> str:
+    def duplicate(self, object_id: int, by: str = "user") -> SpaceObject:
+        """A copy just to the right of the original."""
+        old = self.get(object_id)
+        return self.add(
+            old.shape,
+            name=self._free_name(old.name),
+            size=old.size,
+            x=old.position[0] + old.size[0] + GAP,
+            z=old.position[2],
+            bottom=old.bottom,
+            by=by,
+            rotation=old.rotation,
+            color=old.color,
+            style=old.style,
+        )
+
+    def _free_name(self, wanted: str) -> str:
         taken = {item.name.lower() for item in self.objects.values()}
-        base = shape.capitalize()
+        # "Box 2" is followed by "Box 3", not "Box 2 2". Leaves room for the number.
+        base = re.sub(r" \d+$", "", wanted)[:55].strip() or wanted
+        base = base[0].upper() + base[1:]
         number = 1
         while (name := base if number == 1 else f"{base} {number}").lower() in taken:
             number += 1

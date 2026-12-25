@@ -7,7 +7,15 @@
 import { HandLandmarker } from "@mediapipe/tasks-vision";
 import loaderUrl from "@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url";
 import binaryUrl from "@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url";
-import { HandPointers, type Landmark, type Pointer } from "./gestures";
+import { type HandFeel, HandPointers, type Landmark, type Pointer } from "./gestures";
+
+/**
+ * In dim light a camera picture is full of grain, and the model then finds no hands at all, even
+ * still ones. A smaller, slightly blurred copy hides the grain and loses nothing the model needs:
+ * see docs/decisions/0006-create-space.md for the measurements.
+ */
+const CLEAN_WIDTH = 640;
+const CLEAN_BLUR = "blur(1.5px)";
 
 const MODEL = "/hands/hand_landmarker.task";
 
@@ -29,6 +37,7 @@ export async function watchHands(
   stream: MediaStream,
   onFrame: (frame: HandFrame) => void,
   stillWanted: () => boolean,
+  feel: () => HandFeel,
 ): Promise<() => void> {
   const finder = await load("GPU").catch(() => load("CPU"));
   if (!stillWanted()) {
@@ -51,11 +60,21 @@ export async function watchHands(
     stop();
     throw error;
   }
-  const pointers = new HandPointers();
+  const pointers = new HandPointers(feel);
+  const clean = document.createElement("canvas");
+  const pen = clean.getContext("2d")!;
   const look = (now: number) => {
     if (!running) return;
-    const { landmarks } = finder.detectForVideo(video, now);
     const aspect = video.videoWidth / video.videoHeight;
+    const height = Math.round(CLEAN_WIDTH / aspect);
+    if (clean.height !== height || clean.width !== CLEAN_WIDTH) {
+      clean.width = CLEAN_WIDTH;
+      clean.height = height;
+      pen.imageSmoothingQuality = "high";
+      pen.filter = CLEAN_BLUR;
+    }
+    pen.drawImage(video, 0, 0, CLEAN_WIDTH, height);
+    const { landmarks } = finder.detectForVideo(clean, now);
     onFrame({ pointers: pointers.update(landmarks, now, aspect), hands: landmarks });
     if (running) request = video.requestVideoFrameCallback(look);
   };

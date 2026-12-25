@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { placementChanges } from "./CreatePage";
-import { HandPointers, type Landmark, type Pointer, Steady } from "./gestures";
-import { Manipulator, resized, type Stage } from "./manipulate";
+import { type HandFeel, HandPointers, type Landmark, type Pointer, Steady } from "./gestures";
+import { Manipulator, resized, snapPosition, snapSize, type Stage } from "./manipulate";
 import type { Placement, Point, Vec3 } from "./types";
 
 /** A hand whose finger tips are `gap` palms apart, held at x, y in the unmirrored picture. */
@@ -35,8 +35,8 @@ test("hands keep their identity when they are found in another order", () => {
 test("a hand lost for a moment is kept, and later is gone", () => {
   const pointers = new HandPointers();
   const [seen] = pointers.update([hand(0.5, 0.5, 0.1)], 0, 1);
-  expect(pointers.update([], 200, 1)).toEqual([seen]);
-  expect(pointers.update([], 400, 1)).toEqual([]);
+  expect(pointers.update([], 400, 1)).toEqual([seen]);
+  expect(pointers.update([], 600, 1)).toEqual([]);
 });
 
 test("a still hand is steadied and a moving one is followed", () => {
@@ -136,4 +136,30 @@ test("growing stays on the floor, within limits, and only real changes are sent"
   expect(resized(start, 1e9, 0).size[0]).toBe(1000);
   expect(placementChanges(start, { ...start, position: [0.01, 10, 0] })).toEqual({});
   expect(placementChanges(start, resized(start, 1.234, 0))).toEqual({ size: [24.7, 20, 20] });
+});
+
+test("hand settings change what counts as a pinch and how far hands move, straight away", () => {
+  const feel: HandFeel = { hand_grip: "firm", hand_steadiness: "balanced", hand_reach: "normal" };
+  const look = () => new HandPointers(() => feel).update([hand(0.35, 0.5, 0.3)], 0, 1)[0]!;
+  const loose = () => new HandPointers(() => feel).update([hand(0.35, 0.5, 0.3)], 0, 1)[0]!.pinching;
+  const usual = look().x;
+  feel.hand_reach = "small";
+  expect(look().x).toBeGreaterThan(usual);
+  feel.hand_reach = "wide";
+  expect(look().x).toBeLessThan(usual);
+  expect(loose()).toBe(false);
+  feel.hand_grip = "easy";
+  expect(loose()).toBe(true);
+});
+
+test("snapping gives whole steps, measured from the floor, and leaves the other sides alone", () => {
+  const start: Placement = { position: [0, 11, 0], size: [20, 22, 7.3], rotation: [0, 0, 0] };
+  expect(snapPosition({ ...start, position: [7.4, 18, -2.6] }, 5).position).toEqual([5, 16, -5]);
+  const wider = snapSize(start, resized(start, 1.33, 0), 5);
+  expect(wider).toMatchObject({ size: [25, 22, 7.3], position: [0, 11, 0] });
+  const taller = snapSize(start, resized(start, 1.5, 1), 5);
+  expect(taller.position[1] - taller.size[1] / 2).toBeCloseTo(0);
+  expect(taller.size[1]).toBe(35);
+  expect(snapSize(start, resized(start, 0.01, 0), 5).size[0]).toBe(5);
+  expect(snapPosition(start, 0)).toBe(start);
 });

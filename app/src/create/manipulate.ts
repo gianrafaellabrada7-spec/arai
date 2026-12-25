@@ -46,6 +46,7 @@ export class Manipulator {
     private stage: Stage,
     private onHold: (id: number) => void,
     private onRelease: (id: number, before: Placement, after: Placement) => void,
+    private step: () => number = () => 0,
   ) {}
 
   get doing(): Doing {
@@ -157,12 +158,12 @@ export class Manipulator {
       case "move": {
         const by = this.stage.shift(mode.start.position, mode.from, find(mode.hand));
         const position = mode.start.position.map((value, i) => value + by[i]!) as Vec3;
-        this.stage.preview(mode.id, { ...mode.start, position });
+        this.stage.preview(mode.id, snapPosition({ ...mode.start, position }, this.step()));
         break;
       }
       case "stretch": {
         const factor = this.gap(find(mode.hands[0]), find(mode.hands[1])) / mode.gap;
-        this.stage.preview(mode.id, resized(mode.start, factor, mode.side));
+        this.stage.preview(mode.id, snapSize(mode.start, resized(mode.start, factor, mode.side), this.step()));
         break;
       }
       case "turn": {
@@ -179,6 +180,29 @@ export class Manipulator {
       }
     }
   }
+}
+
+function nearest(value: number, step: number): number {
+  return Math.round(value / step) * step;
+}
+
+/** Put it on whole steps across the floor, and its underside on whole steps above it. */
+export function snapPosition(placement: Placement, step: number): Placement {
+  if (!step) return placement;
+  const [x, y, z] = placement.position;
+  const half = placement.size[1] / 2;
+  return { ...placement, position: [nearest(x, step), nearest(y - half, step) + half, nearest(z, step)] };
+}
+
+/** Give the sides that changed a whole number of steps, and keep the underside where it is. */
+export function snapSize(before: Placement, after: Placement, step: number): Placement {
+  if (!step) return after;
+  const size = after.size.map((value, i) =>
+    Math.abs(value - before.size[i]!) < 0.05 ? value : clampSize(Math.max(step, nearest(value, step))),
+  ) as Vec3;
+  const [x, y, z] = after.position;
+  const moved = Math.abs(y - before.position[1]) >= 1e-6;
+  return { ...after, size, position: [x, moved ? y + (size[1] - after.size[1]) / 2 : y, z] };
 }
 
 /** Grow one side, or all of them. Something standing on the floor stays on it. */

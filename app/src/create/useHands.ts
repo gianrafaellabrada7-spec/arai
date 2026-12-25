@@ -1,7 +1,7 @@
 /** Connects the camera to the space for as long as the user wants it. */
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { borrowCamera } from "../camera";
-import type { Pointer } from "./gestures";
+import type { HandFeel, Pointer } from "./gestures";
 
 export type HandStatus = "off" | "starting" | "on";
 
@@ -9,6 +9,7 @@ export function useHands(
   video: RefObject<HTMLVideoElement | null>,
   drawing: RefObject<HTMLCanvasElement | null>,
   onPointers: (pointers: Pointer[]) => void,
+  feel: RefObject<HandFeel>,
 ) {
   const [status, setStatus] = useState<HandStatus>("off");
   const [problem, setProblem] = useState("");
@@ -46,6 +47,7 @@ export function useHands(
           receive.current(pointers);
         },
         wanted,
+        () => feel.current,
       );
       if (!wanted()) return unwatch();
       // Stop reading the picture before the camera is given back.
@@ -54,7 +56,7 @@ export function useHands(
     } catch (error) {
       if (wanted()) stop(`Hand control didn't start: ${(error as Error).message}`);
     }
-  }, [stop, video, drawing]);
+  }, [stop, video, drawing, feel]);
 
   // Leaving the page or hiding the window gives the camera back.
   useEffect(() => {

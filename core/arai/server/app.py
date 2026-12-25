@@ -111,6 +111,7 @@ class Server:
             "create.state": a.space.state,
             "create.add": lambda shape: a.space.add(shape).id,
             "create.update": lambda id, changes: a.space.update(id, changes).model_dump(),
+            "create.duplicate": lambda id: a.space.duplicate(id).id,
             "create.remove": lambda id: a.space.remove(id).id,
             "create.clear": lambda: a.space.clear(),
             "create.select": lambda id: a.space.select(id),

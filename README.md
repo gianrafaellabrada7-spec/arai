@@ -113,8 +113,20 @@ question. The local model keeps it on this PC, if it can see pictures.
 | Two, on empty space | Zooms |
 
 The mouse works too: click an object and drag its handles, or type exact sizes. Everything is saved
-as you go. Limits for now: there are six basic shapes, hands can't turn an object (ask ARAI or use the
-mouse), and good light helps a lot. Hands are found on this PC, and the camera picture isn't sent
+as you go. You can also change an object's look (hologram, solid,
+wireframe, glass, metal or glow), place and turn it exactly, and duplicate it.
+
+**Hand settings** on the same page, or asking ARAI, changes how hand control feels:
+
+| If | Change |
+|---|---|
+| Pinches are missed, or things are grabbed by accident | **Taking hold** to Easy, or to Firm |
+| The pointer shakes, or lags behind | **Following** to Steady, or to Quick |
+| Your arms get tired, or small moves are hard | **Hand movement** to Small, or to Wide |
+| You want even sizes and places | **Snap to** 1, 5 or 10 cm |
+
+Limits for now: there are eleven shapes, hands can't turn an object (ask ARAI or use the mouse), and
+hands far from the camera may be missed. Hands are found on this PC, and the camera picture isn't sent
 anywhere for this.
 
 ## When something goes wrong

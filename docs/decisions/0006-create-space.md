@@ -16,6 +16,20 @@ or on the processor if that fails. This keeps the camera picture out of Core and
 steady pointers, and `manipulate.ts` decides what they do. The last two know nothing about MediaPipe
 or 3D drawing, so either can be replaced and both are tested without a camera.
 
+**Grain is removed first.** In dim light the model found no hands at all, even still ones, because of
+the grain in the picture. Darkness alone matters little. The window now gives the model a copy
+640 pixels wide with a 1.5 pixel blur. Measured on 72 simulated frames for each light, with photos of
+three hands moving over a cluttered background:
+
+| Light | Full picture | Cleaned copy |
+|---|---|---|
+| Good | 68 of 72 | 70 of 72 |
+| Dim, with grain | 0 of 72 | 71 of 72 |
+| Dark, with grain and a bright window | 0 of 72 | 72 of 72 |
+
+Brightening the picture added nothing. Lower confidence limits invented extra hands. Mixing in the
+previous frame made moving hands harder to find. The grain was simulated, so real cameras will differ.
+
 **What it costs.** The content policy now allows WebAssembly and files from the app itself. MediaPipe
 contains code that reports usage statistics to Google. The policy blocks it, so `connect-src` must not
 be widened to outside addresses.

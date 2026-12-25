@@ -4,11 +4,14 @@ import { ConfirmButton } from "../ConfirmButton";
 import { stateLabel } from "../Orb";
 import { useAssistant } from "../useAssistant";
 import "./create.css";
-import type { Pointer } from "./gestures";
-import { type Doing, Manipulator } from "./manipulate";
+import { type Pointer, USUAL_FEEL } from "./gestures";
+import { HandSettings } from "./HandSettings";
+import { type Doing, Manipulator, snapPosition, snapSize } from "./manipulate";
 import {
   LARGEST,
+  MORE_SHAPES,
   type Placement,
+  type Shape,
   SHAPES,
   SMALLEST,
   type SpaceObject,
@@ -22,6 +25,12 @@ import { type MouseTool, SpaceView } from "./view";
 
 const TOOLS: Record<MouseTool, string> = { translate: "Move", scale: "Stretch", rotate: "Turn" };
 const SIDES = ["Width", "Height", "Depth"] as const;
+const PLACES = ["Across", "Up", "Forward"] as const;
+const TURNS = ["Tip", "Spin", "Roll"] as const;
+/** How long to look for hands before saying that none can be seen. */
+const UNSEEN_MS = 3000;
+
+const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1);
 const DOING: Record<Doing, string> = {
   idle: "Pinch an object, or close your fist on it, to take hold",
   move: "Moving. Pinch with your other hand to stretch",
@@ -41,12 +50,18 @@ export function placementChanges(before: Placement, after: Placement): Partial<P
 }
 
 /** A number that is sent when you finish typing it, not at every key. */
-function Measure({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+function Measure({ label, value, onChange, least = SMALLEST, most = LARGEST }: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  least?: number;
+  most?: number;
+}) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const finish = () => {
     const number = Number(text);
-    if (text.trim() && number >= SMALLEST && number <= LARGEST) {
+    if (text.trim() && number >= least && number <= most) {
       if (number !== value) onChange(number);
     } else setText(String(value));
   };
@@ -64,9 +79,10 @@ function Measure({ label, value, onChange }: { label: string; value: number; onC
   );
 }
 
-function Inspector({ object, change, remove }: {
+function Inspector({ object, change, duplicate, remove }: {
   object: SpaceObject;
   change: (changes: Partial<SpaceObject>) => void;
+  duplicate: () => void;
   remove: () => void;
 }) {
   const [name, setName] = useState(object.name);
@@ -83,6 +99,8 @@ function Inspector({ object, change, remove }: {
     input.addEventListener("change", chosen);
     return () => input.removeEventListener("change", chosen);
   }, []);
+  const half = object.size[1] / 2;
+  const resting: Vec3 = [object.position[0], object.position[1] - half, object.position[2]];
   const rename = () => {
     if (name.trim() && name.trim() !== object.name) change({ name: name.trim() });
     else setName(object.name);
@@ -115,7 +133,7 @@ function Inspector({ object, change, remove }: {
         <select value={object.style} onChange={(event) => change({ style: event.target.value as SpaceObject["style"] })}>
           {STYLES.map((style) => (
             <option key={style} value={style}>
-              {style[0]!.toUpperCase() + style.slice(1)}
+              {capital(style)}
             </option>
           ))}
         </select>
@@ -124,9 +142,45 @@ function Inspector({ object, change, remove }: {
         Colour
         <input ref={picker} type="color" value={color} onChange={(event) => setColor(event.target.value)} />
       </label>
-      <button className="danger" onClick={remove}>
-        Remove
-      </button>
+      <details>
+        <summary>Place and turn</summary>
+        <p>Place in cm</p>
+        <div className="sides">
+          {PLACES.map((label, axis) => (
+            <Measure
+              key={label}
+              label={label}
+              least={-1000}
+              value={tidy(resting)[axis]!}
+              onChange={(value) => {
+                const [x, bottom, z] = resting.map((old, i) => (i === axis ? value : old)) as Vec3;
+                change({ position: [x, bottom + half, z] });
+              }}
+            />
+          ))}
+        </div>
+        <p>Turn in degrees</p>
+        <div className="sides">
+          {TURNS.map((label, axis) => (
+            <Measure
+              key={label}
+              label={label}
+              least={-360}
+              most={360}
+              value={tidy(object.rotation)[axis]!}
+              onChange={(value) =>
+                change({ rotation: object.rotation.map((old, i) => (i === axis ? value : old)) as Vec3 })
+              }
+            />
+          ))}
+        </div>
+      </details>
+      <div className="row">
+        <button onClick={duplicate}>Duplicate</button>
+        <button className="danger" onClick={remove}>
+          Remove
+        </button>
+      </div>
     </section>
   );
 }
@@ -138,11 +192,13 @@ interface CreatePageProps {
 }
 
 export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePageProps) {
-  const { core, attempt, connected, messages, state, detail } = useAssistant();
+  const { core, attempt, connected, messages, state, detail, overview } = useAssistant();
   const [space, setSpace] = useState<SpaceState | null>(null);
   const [tool, setTool] = useState<MouseTool>("translate");
   const [doing, setDoing] = useState<Doing>("idle");
   const [failure, setFailure] = useState("");
+  const [unseen, setUnseen] = useState(false);
+  const lastSeen = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const drawing = useRef<HTMLCanvasElement>(null);
@@ -151,6 +207,10 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
   const view = useRef<SpaceView | null>(null);
   const hands = useRef<Manipulator | null>(null);
   const latest = useRef<SpaceState | null>(null);
+  const feel = useRef(USUAL_FEEL);
+  feel.current = overview?.settings ?? USUAL_FEEL;
+  const step = useRef(0);
+  step.current = overview?.settings.snap_cm ?? 0;
 
   const run = useCallback(
     (method: string, params: Record<string, unknown> = {}) => attempt(core.call(method, params)),
@@ -173,7 +233,13 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
           const name = latest.current?.objects.find((object) => object.id === id)?.name ?? "";
           if (readout.current) readout.current.textContent = `${name}  ${tidy(size).join(" × ")} cm`;
         },
-        onMoved: (id, before, after) => void moved(id, before, after),
+        onMoved: (id, before, after) => {
+          // The mouse handles move freely, and settle on whole steps when let go.
+          const { position, size } = placementChanges(before, after);
+          let settled = size ? snapSize(before, after, step.current) : after;
+          if (position && !size) settled = snapPosition(settled, step.current);
+          void moved(id, before, settled);
+        },
       });
     } catch {
       setFailure("3D drawing isn't available on this PC. Updating the graphics driver usually fixes that.");
@@ -190,6 +256,7 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
         made.hold(null);
         void moved(id, before, after);
       },
+      () => step.current,
     );
     let first = true;
     const receive = (fresh: SpaceState) => {
@@ -218,6 +285,8 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
     if (pointers.length === 0) manipulator.release();
     else manipulator.update(pointers);
     setDoing(manipulator.doing);
+    if (pointers.length > 0) lastSeen.current = performance.now();
+    setUnseen(performance.now() - lastSeen.current > UNSEEN_MS);
     const free = manipulator.doing === "idle" ? pointers[0] : undefined;
     view.current.hover(free ? view.current.pick(free) : null);
     const marks = cursors.current?.children ?? [];
@@ -231,7 +300,11 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
       mark.classList.toggle("pinching", pointer.pinching);
     }
   }, []);
-  const { status, problem, start, stop } = useHands(video, drawing, follow);
+  const { status, problem, start, stop } = useHands(video, drawing, follow, feel);
+  useEffect(() => {
+    lastSeen.current = performance.now();
+    setUnseen(false);
+  }, [status]);
 
   useEffect(() => {
     if (!handsRequest) return;
@@ -278,9 +351,24 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
           <div className="group" role="group" aria-label="Add a shape">
             {SHAPES.map((shape) => (
               <button key={shape} disabled={!connected} onClick={() => void run("create.add", { shape })}>
-                {shape[0]!.toUpperCase() + shape.slice(1)}
+                {capital(shape)}
               </button>
             ))}
+            <select
+              aria-label="More shapes"
+              value=""
+              disabled={!connected}
+              onChange={(event) => void run("create.add", { shape: event.target.value as Shape })}
+            >
+              <option value="" hidden>
+                More
+              </option>
+              {MORE_SHAPES.map((shape) => (
+                <option key={shape} value={shape}>
+                  {capital(shape)}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="group" role="group" aria-label="What dragging the handles does">
             {(Object.keys(TOOLS) as MouseTool[]).map((name) => (
@@ -308,6 +396,7 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
             key={selected.id}
             object={selected}
             change={(changes) => void run("create.update", { id: selected.id, changes })}
+            duplicate={() => void run("create.duplicate", { id: selected.id })}
             remove={() => void run("create.remove", { id: selected.id })}
           />
         )}
@@ -324,8 +413,14 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
             />
             <canvas ref={drawing} width={320} height={240} />
           </div>
-          {status === "on" && <p aria-live="polite">{DOING[doing]}</p>}
-          {status === "on" && doing === "idle" && (
+          {status === "on" && !unseen && <p aria-live="polite">{DOING[doing]}</p>}
+          {status === "on" && unseen && (
+            <p className="problem" aria-live="polite">
+              I can't see your hands. Show a whole hand to the camera, about an arm's length away. A light in front of
+              you helps more than one behind you.
+            </p>
+          )}
+          {status === "on" && !unseen && doing === "idle" && (
             <ul>
               <li>One hand moves an object</li>
               <li>Two hands stretch it: sideways, up, or diagonally for every side</li>
@@ -333,6 +428,12 @@ export default function CreatePage({ handsRequest, onHandsAnswered }: CreatePage
             </ul>
           )}
           {problem && <p className="problem">{problem}</p>}
+          {overview && status !== "starting" && (
+            <HandSettings
+              settings={overview.settings}
+              save={(changes) => void run("settings.update", { changes })}
+            />
+          )}
           {status === "off" ? (
             <button className="primary" disabled={!connected || Boolean(failure)} onClick={() => void start()}>
               Use my hands

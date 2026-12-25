@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from arai.create.space import Space
+from arai.create.space import SHAPES, STYLES, Space
 
 
 @pytest.fixture
@@ -96,3 +96,29 @@ def test_the_space_is_kept_and_a_damaged_file_is_set_aside(space, tmp_path):
     assert Space(space.file, lambda state: None).objects == {}
     assert (tmp_path / "create.damaged.json").read_text() == "{ not json"
     json.dumps(space.state())
+
+
+def test_a_copy_stands_beside_the_original_and_shares_its_look(space):
+    item = space.add("star", name="Badge", color="gold", style="metal", rotation=(0, 45, 0))
+    copy = space.duplicate(item.id)
+    assert (copy.size, copy.rotation, copy.color, copy.style, copy.bottom) == (
+        item.size, item.rotation, item.color, item.style, item.bottom,
+    )  # fmt: skip
+    assert copy.position[0] >= item.position[0] + item.size[0]
+    assert [copy.name, space.duplicate(copy.id).name] == ["Badge 2", "Badge 3"]
+
+
+async def test_arai_can_copy_and_use_every_shape_and_look(assistant):
+    for shape in SHAPES:
+        assert (await assistant.tools.call("create_object", {"shape": shape})).ok
+    for style in STYLES:
+        assert (await assistant.tools.call("change_object", {"object": "star", "style": style})).ok
+    result = await assistant.tools.call("copy_object", {"object": "heart"})
+    assert result.ok and "Heart 2" in result.text
+
+
+async def test_hand_control_can_be_adjusted_by_asking(assistant):
+    result = await assistant.tools.call("change_setting", {"setting": "snap_cm", "value": "5 cm"})
+    assert result.ok and assistant.settings.current.snap_cm == 5
+    await assistant.tools.call("change_setting", {"setting": "hand_grip", "value": "easy"})
+    assert assistant.settings.current.hand_grip == "easy"

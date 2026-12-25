@@ -2,8 +2,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Stage } from "./manipulate";
-import { clampSize, type Placement, type Point, type Shape, type SpaceObject, type Vec3 } from "./types";
+import { clampSize, type Placement, type Point, type Shape, type SpaceObject, type Style, type Vec3 } from "./types";
 
 export type MouseTool = "translate" | "scale" | "rotate";
 
@@ -28,6 +29,25 @@ function floor(): THREE.LineSegments {
   return lines;
 }
 
+/** Fit a shape into the unit box, so its size is its size in centimetres. */
+function unit(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  const size = max.clone().sub(min);
+  return geometry
+    .translate(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2)
+    .scale(1 / size.x, 1 / size.y, 1 / size.z);
+}
+
+function cutOut(outline: THREE.Shape): THREE.BufferGeometry {
+  return unit(new THREE.ExtrudeGeometry(outline, { depth: 1, bevelEnabled: false, curveSegments: 24 }));
+}
+
+/** Spin a profile, given as distances from the middle and heights, around the upright axis. */
+function spun(profile: [number, number][]): THREE.BufferGeometry {
+  return unit(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 48));
+}
+
 function geometryFor(shape: Shape): THREE.BufferGeometry {
   switch (shape) {
     case "box":
@@ -47,8 +67,55 @@ function geometryFor(shape: Shape): THREE.BufferGeometry {
       const geometry = new THREE.TorusGeometry(0.4, 0.1, 20, 64);
       return geometry.rotateX(Math.PI / 2).scale(1, 5, 1);
     }
+    case "wedge":
+      return cutOut(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(0, 1)]));
+    case "tube":
+      return spun([[0.35, 0], [0.5, 0], [0.5, 1], [0.35, 1], [0.35, 0]]);
+    case "dome": {
+      const curve = Array.from({ length: 17 }, (_, i): [number, number] => {
+        const angle = (i / 16) * (Math.PI / 2);
+        return [Math.cos(angle), Math.sin(angle)];
+      });
+      return spun([[0, 0], ...curve]);
+    }
+    case "star": {
+      const points = Array.from({ length: 10 }, (_, i) => {
+        const angle = Math.PI / 2 + (i * Math.PI) / 5;
+        const far = i % 2 ? 0.42 : 1;
+        return new THREE.Vector2(Math.cos(angle) * far, Math.sin(angle) * far);
+      });
+      return cutOut(new THREE.Shape(points));
+    }
+    case "heart": {
+      const outline = new THREE.Shape();
+      outline.moveTo(0, -1);
+      outline.bezierCurveTo(-0.5, -0.55, -1.1, -0.1, -1.1, 0.4);
+      outline.bezierCurveTo(-1.1, 1.05, -0.25, 1.15, 0, 0.55);
+      outline.bezierCurveTo(0.25, 1.15, 1.1, 1.05, 1.1, 0.4);
+      outline.bezierCurveTo(1.1, -0.1, 0.5, -0.55, 0, -1);
+      return cutOut(outline);
+    }
   }
 }
+
+interface Finish {
+  opacity: number;
+  emissive: number;
+  roughness: number;
+  metalness: number;
+  /** Whether it mirrors a room around it. */
+  reflects: boolean;
+  edges: number;
+}
+
+const FINISHES: Record<Style, Finish> = {
+  hologram: { opacity: 0.13, emissive: 0.3, roughness: 0.45, metalness: 0.1, reflects: false, edges: 0.9 },
+  solid: { opacity: 1, emissive: 0.04, roughness: 0.45, metalness: 0.1, reflects: false, edges: 0.25 },
+  wireframe: { opacity: 0, emissive: 0, roughness: 0.45, metalness: 0.1, reflects: false, edges: 0.9 },
+  glass: { opacity: 0.35, emissive: 0, roughness: 0.04, metalness: 0.2, reflects: true, edges: 0.12 },
+  metal: { opacity: 1, emissive: 0, roughness: 0.22, metalness: 1, reflects: true, edges: 0 },
+  glow: { opacity: 1, emissive: 0.85, roughness: 0.9, metalness: 0, reflects: false, edges: 0 },
+};
 
 class Item {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -85,20 +152,26 @@ class Item {
     };
   }
 
-  look(marked: boolean): void {
+  look(marked: boolean, room: () => THREE.Texture): void {
     const { color, style } = this.data;
     const { material } = this.mesh;
-    const clear = style !== "solid";
+    const finish = FINISHES[style];
+    const clear = finish.opacity < 1;
     material.color.set(color);
     material.emissive.set(color);
-    material.emissiveIntensity = (clear ? 0.3 : 0.04) + (marked ? 0.18 : 0);
-    material.opacity = { hologram: 0.13, solid: 1, wireframe: 0 }[style] + (style === "hologram" && marked ? 0.05 : 0);
-    if (material.transparent !== clear) material.needsUpdate = true;
+    material.emissiveIntensity = finish.emissive + (marked ? 0.18 : 0);
+    material.roughness = finish.roughness;
+    material.metalness = finish.metalness;
+    material.opacity = finish.opacity + (style === "hologram" && marked ? 0.05 : 0);
+    const around = finish.reflects ? room() : null;
+    if (material.transparent !== clear || material.envMap !== around) material.needsUpdate = true;
+    material.envMap = around;
     material.transparent = clear;
     material.depthWrite = !clear;
-    material.side = clear ? THREE.DoubleSide : THREE.FrontSide;
+    material.side = clear || this.data.shape === "tube" ? THREE.DoubleSide : THREE.FrontSide;
     this.edges.material.color.set(marked ? "#ffffff" : color);
-    this.edges.material.opacity = style === "solid" && !marked ? 0.25 : 0.9;
+    this.edges.material.opacity = marked ? 0.9 : finish.edges;
+    this.edges.visible = this.edges.material.opacity > 0;
   }
 
   dispose(): void {
@@ -131,6 +204,7 @@ export class SpaceView implements Stage {
   private beforeDrag: Placement | null = null;
   private ray = new THREE.Raycaster();
   private frame = 0;
+  private surroundings: THREE.WebGLRenderTarget | null = null;
   private resizing: ResizeObserver;
   private stopListening: () => void;
 
@@ -179,8 +253,21 @@ export class SpaceView implements Stage {
     this.items.clear();
     this.ground.geometry.dispose();
     (this.ground.material as THREE.Material).dispose();
+    this.surroundings?.dispose();
     this.renderer.dispose();
   }
+
+  /** What shiny objects mirror. Made the first time one needs it. */
+  private room = (): THREE.Texture => {
+    if (!this.surroundings) {
+      const maker = new THREE.PMREMGenerator(this.renderer);
+      const scene = new RoomEnvironment();
+      this.surroundings = maker.fromScene(scene, 0.04);
+      scene.dispose();
+      maker.dispose();
+    }
+    return this.surroundings.texture;
+  };
 
   /** Draw once, soon. Nothing is drawn while nothing changes. */
   private draw = (): void => {
@@ -288,7 +375,9 @@ export class SpaceView implements Stage {
   }
 
   private refresh(): void {
-    for (const [id, item] of this.items) item.look(id === this.selected || id === this.hovered);
+    for (const [id, item] of this.items) {
+      item.look(id === this.selected || id === this.hovered, this.room);
+    }
     const mesh = this.selected !== null ? this.items.get(this.selected)?.mesh : undefined;
     if (!mesh) this.gizmo.detach();
     else if (this.gizmo.object !== mesh) this.gizmo.attach(mesh);

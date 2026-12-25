@@ -8,7 +8,7 @@
 }
 .cursors i.pinching { scale: 0.5; background: var(--cyan); }
 .readout {
-  position: absolute; top: 72px; left: 50%; translate: -50%; pointer-events: none;
+  position: absolute; top: 108px; left: 50%; translate: -50%; pointer-events: none;
   font: 600 20px var(--display); font-variant-numeric: tabular-nums; white-space: pre;
 }
 .empty-space { position: absolute; top: 30%; left: 50%; translate: -50%; width: min(340px, 80%); text-align: center; color: var(--quiet); pointer-events: none; }
@@ -24,7 +24,7 @@
 .inspector > p { margin-bottom: -6px; }
 .sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .hands { left: 12px; bottom: 12px; width: 224px; }
-.hands.off { width: auto; max-width: 280px; background: none; border: 0; padding: 0; }
+.hands ul { margin: 0; }
 .hands ul { color: var(--quiet); display: grid; gap: 4px; }
 .picture { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; scale: -1 1; }
 .picture[hidden] { display: none; }
@@ -32,3 +32,13 @@
 .talk-bar { flex: none; display: grid; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
 .talk-bar .message { max-height: 84px; overflow-y: auto; }
 .talk-bar > p { color: var(--quiet); }
+
+.tools select { padding: 4px 6px; font-size: 13px; border-color: transparent; }
+.create .space details { display: grid; gap: 8px; }
+.create .space details > :not(summary) { margin-top: 8px; }
+.create .space summary { cursor: pointer; color: var(--quiet); }
+.inspector { max-height: calc(100% - 76px); overflow-y: auto; }
+.inspector .field, .hands .field { font-size: 12px; }
+.inspector .row > button { flex: 1; }
+.hands { max-height: calc(100% - 76px); overflow-y: auto; }
+.hands select { width: 100%; padding: 5px 8px; }

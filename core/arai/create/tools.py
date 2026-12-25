@@ -122,6 +122,13 @@ def create_tools(space: Space) -> list[Tool]:
 
         return Prepared(action("change_object", "Change a 3D object", arguments["object"]), run)
 
+    def copy(arguments: dict) -> Prepared:
+        async def run() -> str:
+            item = space.duplicate(space.find(arguments["object"]).id, by="arai")
+            return f"Copied. The new one is {item.describe()}"
+
+        return Prepared(action("copy_object", "Copy a 3D object", arguments["object"]), run)
+
     def remove(arguments: dict) -> Prepared:
         wanted = arguments["object"]
 
@@ -158,6 +165,9 @@ def create_tools(space: Space) -> list[Tool]:
              _parameters({"object": WHICH, **LOOK,
                           "scale": _number("Multiply its whole size. 2 doubles it")}, "object"),
              change),
+        Tool("copy_object",
+             "Make a copy of one object in the Create space, just to the right of it.",
+             _parameters({"object": WHICH}, "object"), copy),
         Tool("remove_object",
              'Remove one object from the Create space, or "everything" if the user asked for that.',
              _parameters({"object": WHICH}, "object"), remove),
